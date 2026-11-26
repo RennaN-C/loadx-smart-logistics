@@ -1027,10 +1027,11 @@ validar acesso cruzado antes de qualquer ativação.
 
 ## G05-C — recuperação de otimizações por organização (#476)
 
-`CONFIRMADO`: a migration `20261119_0045`, após `20261115_0044`, acrescenta
-`optimization_requests.organization_id UUID NOT NULL`, sem default permanente.
-A PK passa a `(organization_id, user_id, request_key)`. FKs `RESTRICT` exigem
-organização existente e membership `(organization_id, user_id)` existente.
+`CONFIRMADO`: a expansão `20261126_0045`, após `20261115_0044`, acrescenta
+`optimization_requests.organization_id UUID NOT NULL`, com `DEFAULT` temporário
+da organização legada e `CHECK` que admite somente essa organização. A PK
+`(user_id, request_key)` continua utilizável pelas duas versões da API. FKs
+`RESTRICT` exigem organização e membership `(organization_id, user_id)` existentes.
 A unicidade global de `distribution_id`, sua FK `RESTRICT`, o hash, a data UTC
 e os identificadores históricos permanecem preservados.
 

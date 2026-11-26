@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 DISTRIBUTION_FK = "load_distributions.id"
 
@@ -136,6 +137,10 @@ class OptimizationRequest(Base):
     __tablename__ = "optimization_requests"
     __table_args__ = (
         CheckConstraint("length(payload_hash) = 64", name="payload_hash_length"),
+        CheckConstraint(
+            f"organization_id = CAST('{LEGACY_ORGANIZATION_ID}' AS uuid)",
+            name="bridge_legacy_only",
+        ),
         ForeignKeyConstraint(
             ["organization_id", "user_id"],
             [
@@ -147,7 +152,9 @@ class OptimizationRequest(Base):
         ),
     )
     organization_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("organizations.id", ondelete="RESTRICT"), primary_key=True
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+        server_default=text(f"'{LEGACY_ORGANIZATION_ID}'"),
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True

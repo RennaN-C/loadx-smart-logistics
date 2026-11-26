@@ -15,6 +15,11 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from app.modules.load_planning.distribution_models import OptimizationRequest
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+
+
+def _lock_id(identity: bytes) -> int:
+    return int.from_bytes(hashlib.sha256(identity).digest()[:8], "big", signed=True)
 
 
 class OptimizationRepository:
@@ -31,31 +36,56 @@ class OptimizationRepository:
         Explicit unlock runs even after failure; invalidation closes a broken
         connection to prevent leaked session locks in the connection pool.
         """
-        digest = hashlib.sha256(
+        scoped_id = _lock_id(
             b"optimize:v2:" + self.organization_id.bytes + actor.bytes + key.bytes
-        ).digest()
-        lock_id = int.from_bytes(digest[:8], byteorder="big", signed=True)
+        )
+        lock_ids = [scoped_id]
+        if self.organization_id == LEGACY_ORGANIZATION_ID:
+            legacy_id = _lock_id(b"optimize:v1:" + actor.bytes + key.bytes)
+            # Both locks are reserved on this same physical connection.
+            # Old instances only contend on v1. New instances also respect v2.
+            if legacy_id != scoped_id:
+                lock_ids.insert(0, legacy_id)
         bind = self.db.get_bind()
         engine = bind.engine if isinstance(bind, Connection) else bind
         with engine.connect() as connection:
-            acquired = False
+            acquired_ids: list[int] = []
             try:
-                acquired = bool(
-                    connection.scalar(select(func.pg_try_advisory_lock(lock_id)))
-                )
+                for lock_id in lock_ids:
+                    if not connection.scalar(
+                        select(func.pg_try_advisory_lock(lock_id))
+                    ):
+                        break
+                    acquired_ids.append(lock_id)
                 connection.commit()
-                yield acquired
+            except BaseException:
+                connection.invalidate()
+                raise
+            try:
+                yield len(acquired_ids) == len(lock_ids)
             finally:
-                if acquired:
+                if acquired_ids:
                     try:
-                        connection.scalar(select(func.pg_advisory_unlock(lock_id)))
+                        for lock_id in reversed(acquired_ids):
+                            if not connection.scalar(
+                                select(func.pg_advisory_unlock(lock_id))
+                            ):
+                                raise RuntimeError(
+                                    "Optimization lock was not held by the connection"
+                                )
                         connection.commit()
-                    except Exception:
+                    except BaseException:
                         connection.invalidate()
                         raise
 
     def get(self, actor: uuid.UUID, key: uuid.UUID) -> OptimizationRequest | None:
-        return self.db.get(OptimizationRequest, (self.organization_id, actor, key))
+        return self.db.scalar(
+            select(OptimizationRequest).where(
+                OptimizationRequest.organization_id == self.organization_id,
+                OptimizationRequest.user_id == actor,
+                OptimizationRequest.request_key == key,
+            )
+        )
 
     def add(self, request: OptimizationRequest) -> None:
         if request.organization_id != self.organization_id:

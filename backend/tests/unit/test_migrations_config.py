@@ -35,8 +35,8 @@ def test_alembic_has_current_revision_head() -> None:
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20261119_0045"]
-    assert script.get_revision("20261119_0045").down_revision == "20261115_0044"
+    assert script.get_heads() == ["20261126_0045"]
+    assert script.get_revision("20261126_0045").down_revision == "20261115_0044"
     assert script.get_revision("20261115_0044").down_revision == "20261115_0043"
     assert script.get_revision("20261115_0043").down_revision == "20261115_0042"
     assert script.get_revision("20261115_0042").down_revision == "20261115_0041"
@@ -147,7 +147,7 @@ def test_g05c_offline_downgrade_preserves_guard_before_dropping_context() -> Non
             "-m",
             "alembic",
             "downgrade",
-            "20261119_0045:20261115_0044",
+            "20261126_0045:20261115_0044",
             "--sql",
         ],
         cwd=BACKEND_ROOT,
@@ -161,5 +161,8 @@ def test_g05c_offline_downgrade_preserves_guard_before_dropping_context() -> Non
         "DROP CONSTRAINT fk_optimization_requests__organization_user"
     )
     assert guard < drop
-    assert "PRIMARY KEY (user_id, request_key)" in result.stdout
+    assert (
+        "DROP CONSTRAINT ck_optimization_requests__bridge_legacy_only" in result.stdout
+    )
+    assert "DROP CONSTRAINT pk_optimization_requests" not in result.stdout
     assert "DROP COLUMN organization_id" in result.stdout

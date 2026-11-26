@@ -24,7 +24,7 @@ from app.modules.organizations.models import (
 from app.modules.users.models import User
 
 migration = import_module(
-    "migrations.versions.20261119_0045_scope_optimization_requests"
+    "migrations.versions.20261126_0045_expand_optimization_ownership"
 )
 
 
@@ -135,10 +135,10 @@ def test_upgrade_and_downgrade_preserve_historical_requests(session_factory):
         columns = inspect(db.connection()).get_columns("optimization_requests")
         organization = next(c for c in columns if c["name"] == "organization_id")
         assert organization["nullable"] is False
-        assert organization["default"] is None
+        assert str(LEGACY_ORGANIZATION_ID) in organization["default"]
         assert inspect(db.connection()).get_pk_constraint("optimization_requests")[
             "constrained_columns"
-        ] == ["organization_id", "user_id", "request_key"]
+        ] == ["user_id", "request_key"]
         _run(db, "downgrade")
         assert _rows(db) == before
         _run(db, "upgrade")
@@ -188,7 +188,7 @@ def test_upgrade_refuses_unproven_or_cross_organization_ownership(
         }
 
 
-def test_downgrade_refuses_foreign_request_and_preserves_schema(session_factory):
+def test_bridge_refuses_nonlegacy_even_with_valid_membership(session_factory):
     with session_factory() as db:
         _run(db, "downgrade")
         values = _historical_request(db)
@@ -203,36 +203,6 @@ def test_downgrade_refuses_foreign_request_and_preserves_schema(session_factory)
             )
         )
         db.flush()
-        db.execute(
-            text(
-                "UPDATE optimization_requests SET organization_id=:org WHERE request_key=:key"
-            ),
-            {"org": other, "key": values["key"]},
-        )
-        before = _rows(db)
-        with (
-            pytest.raises(DBAPIError, match="G05-C downgrade refused"),
-            db.begin_nested(),
-        ):
-            _run(db, "downgrade")
-        assert _rows(db) == before
-        assert (
-            db.execute(
-                text(
-                    "SELECT organization_id FROM optimization_requests WHERE request_key=:key"
-                ),
-                {"key": values["key"]},
-            ).scalar_one()
-            == other
-        )
-
-
-def test_organization_and_membership_are_required_without_default(session_factory):
-    with session_factory() as db:
-        _run(db, "downgrade")
-        values = _historical_request(db)
-        _run(db, "upgrade")
-        other = _organization(db)
         with pytest.raises(IntegrityError) as exc, db.begin_nested():
             db.execute(
                 text(
@@ -240,10 +210,10 @@ def test_organization_and_membership_are_required_without_default(session_factor
                 ),
                 {"org": other, "key": values["key"]},
             )
-        assert exc.value.orig.sqlstate == "23503"
+        assert exc.value.orig.sqlstate == "23514"
         assert (
             exc.value.orig.diag.constraint_name
-            == "fk_optimization_requests__organization_user"
+            == "ck_optimization_requests__bridge_legacy_only"
         )
         with pytest.raises(IntegrityError) as exc, db.begin_nested():
             db.execute(

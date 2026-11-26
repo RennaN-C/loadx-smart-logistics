@@ -1,4 +1,4 @@
-"""G05-C: organization-scoped optimization recovery identities.
+"""G05-C expand: add verified ownership while legacy writers still run.
 
 Distribution ownership is proven through its already scoped parents. The
 composite distribution FK is intentionally deferred to G06.
@@ -7,7 +7,7 @@ composite distribution FK is intentionally deferred to G06.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "20261119_0045"
+revision = "20261126_0045"
 down_revision = "20261115_0044"
 branch_labels = None
 depends_on = None
@@ -67,8 +67,7 @@ def upgrade() -> None:
         $loadx_g05c$;
     """)
     )
-    # A checked constant backfill avoids UPDATE plus pending RI trigger events.
-    # The temporary default is removed: all subsequent writers supply context.
+    # Keep the verified legacy default only while the legacy API can write.
     op.add_column(
         "optimization_requests",
         sa.Column(
@@ -78,14 +77,10 @@ def upgrade() -> None:
             server_default=sa.text(f"'{LEGACY}'"),
         ),
     )
-    op.alter_column("optimization_requests", "organization_id", server_default=None)
-    op.drop_constraint(
-        "pk_optimization_requests", "optimization_requests", type_="primary"
-    )
-    op.create_primary_key(
-        "pk_optimization_requests",
+    op.create_check_constraint(
+        op.f("ck_optimization_requests__bridge_legacy_only"),
         "optimization_requests",
-        ["organization_id", "user_id", "request_key"],
+        sa.text(f"organization_id = CAST('{LEGACY}' AS uuid)"),
     )
     op.create_foreign_key(
         "fk_optimization_requests__organizations",
@@ -135,9 +130,8 @@ def downgrade() -> None:
         type_="foreignkey",
     )
     op.drop_constraint(
-        "pk_optimization_requests", "optimization_requests", type_="primary"
-    )
-    op.create_primary_key(
-        "pk_optimization_requests", "optimization_requests", ["user_id", "request_key"]
+        op.f("ck_optimization_requests__bridge_legacy_only"),
+        "optimization_requests",
+        type_="check",
     )
     op.drop_column("optimization_requests", "organization_id")
