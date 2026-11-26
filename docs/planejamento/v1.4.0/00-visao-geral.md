@@ -507,13 +507,44 @@ do backup do projeto Neon e a autorização final continuam pendentes.
 está na [branch remota](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06a-distributions)
 em `73a6d15d`, após 119 testes de integração e 51 unitários locais. Sua
 integração depende de G05-C. G06-B ([#488](https://github.com/RennaN-C/loadx-smart-logistics/issues/488))
-segue em validação local sobre G06-A. O verificador offline de G09
+está no commit local `817d13d5`, com migration `0047`, escopo por organização
+nas sessões e itens e FKs que exigem o mesmo plano. Duas rodadas direcionadas
+no PostgreSQL 16 passaram com 98 e 71 testes. Ruff e 38 unitários direcionados
+passaram. A suíte unitária completa em Linux/Python 3.12 passou com 1.762 testes
+e o `alembic check` confirmou `0047`. A suíte unitária ampla em Windows
+apresentou falhas também reproduzidas em `73a6d15d`.
+O verificador offline de G09
 ([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489)) foi
 preparado no commit local `982fd8fa` com 26 testes sintéticos. Ele não depende
-do schema de G07/G08. A preparação do contrato de identidade, permissões e
+do schema de G07/G08 e está em revisão na [PR #490](https://github.com/RennaN-C/loadx-smart-logistics/pull/490).
+A preparação do contrato de identidade, permissões e
 núcleo comercial (#440/#441) foi registrada no commit local `2c2e8435`, com
 cenários de aceite para troca, grant de proprietário e vencimento. Nenhum
 contrato comercial foi ativado.
+
+### Contratos que liberam os próximos recortes
+
+| Recorte | Fronteira a validar antes da migration | Regressão usada como base |
+| --- | --- | --- |
+| G07 | Viagem deriva organização do plano e confere o motorista. Entrega confere viagem, pedido e parte. Cancelamento e interrupção preservam o histórico quando a mesma chave é repetida em duas organizações. | `test_oc94_trip_interruption.py`, `test_oc94_cancellation_execution.py` |
+| G08 | Timeline valida o alvo polimórfico antes de montar a resposta. Evidências conferem a mesma entrega e o evento de histórico, com autor e revogador validados. | `test_occurrences_api.py`, `test_delivery_evidences.py` |
+| G09 | Conferir export completo à parte do verificador. Preservar a origem de eventos derivados e o objeto do anexo sem confiar em ownership inferido pelo ator. | `test_operational_attachments.py` e [reconciliação sintética](https://github.com/RennaN-C/loadx-smart-logistics/pull/490) |
+| G10 | Preservar idempotência da entrega e retries da outbox sob tenant validado. A categoria SECURITY continua global, e destinatário e recurso operacional precisam pertencer à mesma organização. | `test_notification_inbox.py`, `test_outbox.py` |
+| G11 | Resolver organização pela integração autenticada ou pela sessão da importação. A mesma chave externa em organizações distintas deve resultar em operações independentes. Validar referências dos registros importados e preservar rollback do lote. | `test_external_commands.py`, `test_registration_imports.py` |
+
+`CONFIRMADO`: na base `2bef6071` com a preparação offline de G09, as regressões
+acima registraram 205 testes aprovados no Windows. Um caso com payload grande
+teve erros de setup e teardown pelo limite de 32.767 caracteres de variável de
+ambiente. Os quatro casos de conteúdo inválido de anexo passaram na repetição
+em Linux/Python 3.12 com PostgreSQL 16. Isso é uma linha de base anterior à
+migração de G07–G11. A CI da PR #490 segue em execução.
+
+`RISCO IDENTIFICADO` para G10: `OutboxRepository.stage` grava a chave estável
+do evento, usada no envelope entregue pelo worker. A migração não deve regenerar
+chaves já encaminhadas ao adaptador. O contrato contextual para eventos novos
+precisa preservar a deduplicação durante retries e respeitar o tamanho do
+campo `outbox_events.idempotency_key`. Exercitar replay durante a transição das
+versões do worker e término de leases antes de aprovar o encadeamento.
 
 `CONFIRMADO`: a implementação local de G05-C reserva `20261119_0045`, com
 `down_revision = 20261115_0044`. Esse identificador não descreve migration
