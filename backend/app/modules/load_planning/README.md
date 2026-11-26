@@ -196,6 +196,11 @@ recuperação também recusam contexto operacional não legado no service. A exp
 `20261126_0045` sucede `20261115_0044`. A contração deve suceder a retirada de
 todas as instâncias da API que usam somente o lock legado.
 
+`CONFIRMADO` na contração `20261126_0046`: a PK usa organização, ator e chave,
+com `organization_id` obrigatório em cada escrita. Somente o lock contextual é
+adquirido. A API de expansão respeita esse mesmo lock durante sua substituição.
+A consulta por chave usa exclusivamente a organização da sessão.
+
 ## Situação logística na recuperação — #255
 
 `CONFIRMADO`: `GET /load-plans` aceita `operation_scope=all|ongoing|completed`

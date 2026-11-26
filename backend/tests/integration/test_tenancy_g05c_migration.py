@@ -26,11 +26,22 @@ from app.modules.users.models import User
 migration = import_module(
     "migrations.versions.20261126_0045_expand_optimization_ownership"
 )
+contract = import_module(
+    "migrations.versions.20261126_0046_contract_optimization_ownership"
+)
 
 
 def _run(db, operation):
     with Operations.context(MigrationContext.configure(db.connection())):
+        if operation == "downgrade" and _primary_key(db)[0] == "organization_id":
+            contract.downgrade()
         getattr(migration, operation)()
+
+
+def _primary_key(db):
+    return inspect(db.connection()).get_pk_constraint("optimization_requests")[
+        "constrained_columns"
+    ]
 
 
 def _organization(db):
@@ -223,6 +234,76 @@ def test_bridge_refuses_nonlegacy_even_with_valid_membership(session_factory):
                 {"key": values["key"]},
             )
         assert exc.value.orig.sqlstate == "23502"
+
+
+def test_contraction_requires_explicit_scope_and_has_lossless_legacy_rollback(
+    session_factory,
+):
+    with (
+        session_factory() as db,
+        Operations.context(MigrationContext.configure(db.connection())),
+    ):
+        contract.downgrade()
+        _historical_request(db)
+        before = _rows(db)
+        contract.upgrade()
+        assert _primary_key(db) == ["organization_id", "user_id", "request_key"]
+        columns = inspect(db.connection()).get_columns("optimization_requests")
+        assert (
+            next(c for c in columns if c["name"] == "organization_id")["default"]
+            is None
+        )
+        with pytest.raises(IntegrityError) as exc, db.begin_nested():
+            _historical_request(db)
+        assert exc.value.orig.sqlstate == "23502"
+        contract.downgrade()
+        assert _primary_key(db) == ["user_id", "request_key"]
+        assert _rows(db) == before
+        _historical_request(db)
+        assert len(_rows(db)) == len(before) + 1
+
+
+def test_contraction_refuses_to_collapse_nonlegacy_history(session_factory):
+    with (
+        session_factory() as db,
+        Operations.context(MigrationContext.configure(db.connection())),
+    ):
+        contract.downgrade()
+        values = _historical_request(db)
+        contract.upgrade()
+        other = _organization(db)
+        db.add(
+            OrganizationMembership(
+                organization_id=other,
+                user_id=values["user"],
+                role="CHECKER",
+                status="ACTIVE",
+            )
+        )
+        db.flush()
+        db.execute(
+            text(
+                "UPDATE optimization_requests SET organization_id=:org WHERE request_key=:key"
+            ),
+            {"org": other, "key": values["key"]},
+        )
+        before = _rows(db)
+        with (
+            pytest.raises(DBAPIError, match="G05-C contract downgrade refused"),
+            db.begin_nested(),
+        ):
+            contract.downgrade()
+        assert _primary_key(db) == ["organization_id", "user_id", "request_key"]
+        assert _rows(db) == before
+        assert (
+            db.scalar(
+                text(
+                    "SELECT organization_id FROM optimization_requests WHERE request_key=:key"
+                ),
+                {"key": values["key"]},
+            )
+            == other
+        )
 
 
 def _attach_plan(db, distribution_id, organization_id):

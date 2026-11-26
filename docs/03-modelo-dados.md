@@ -1032,6 +1032,8 @@ validar acesso cruzado antes de qualquer ativação.
 da organização legada e `CHECK` que admite somente essa organização. A PK
 `(user_id, request_key)` continua utilizável pelas duas versões da API. FKs
 `RESTRICT` exigem organização e membership `(organization_id, user_id)` existentes.
+A contração `20261126_0046` remove o default e o `CHECK` temporários. A PK passa
+a `(organization_id, user_id, request_key)` e toda gravação fornece o escopo.
 A unicidade global de `distribution_id`, sua FK `RESTRICT`, o hash, a data UTC
 e os identificadores históricos permanecem preservados.
 
@@ -1041,9 +1043,10 @@ misturados, ausência de qualquer pai ou membership inexistente interrompem a
 migration, sem correção silenciosa. A validação e o DDL são transacionais;
 o SQL offline contém as mesmas guardas executadas no PostgreSQL.
 
-O downgrade conserva solicitações legadas e recusa dados não legados ou colisão
-de `(user_id, request_key)`, antes de remover constraints ou contexto. Não apagar
-histórico para permitir rollback; avaliar migration compensatória.
+O downgrade da contração restaura a PK e o default da expansão com histórico
+legado intacto. Se houver dados não legados ou colisão de `(user_id, request_key)`,
+a operação aborta antes de trocar constraints. O downgrade da expansão remove a
+coluna e preserva os dados que existiam antes da expansão.
 
 `PENDENTE DE DEFINIÇÃO` (G06): a FK composta de organização e distribuição exige
 ownership em `load_distributions`; a FK simples existente permanece nesta etapa.
