@@ -494,6 +494,23 @@ da missão, sem indicar que todas as frentes estejam executando simultaneamente.
 
 ### Próxima migration e gate de G05-C
 
+`CONFIRMADO` (25/11/2026): `desenvolvimento` permanece em `2bef6071`, com
+Alembic `0044` no repositório. A [PR #486](https://github.com/RennaN-C/loadx-smart-logistics/pull/486)
+segue aberta, com [CI #1309](https://github.com/RennaN-C/loadx-smart-logistics/actions/runs/44646932255)
+e SonarCloud aprovados em `e1d16b0a`. A prova de coexistência em PostgreSQL 16
+reproduziu a falha da gravação legada após `0045` e a independência dos locks
+v1/v2. O [procedimento de transição](04-transicao-g05c.md) especifica a ponte
+expand/contract, a alternativa de janela controlada e a recuperação. A evidência
+do backup do projeto Neon e a autorização final continuam pendentes.
+
+`CONFIRMADO`: G06-A ([#487](https://github.com/RennaN-C/loadx-smart-logistics/issues/487))
+está na [branch remota](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06a-distributions)
+em `73a6d15d`, após 119 testes de integração e 51 unitários locais. Sua
+integração depende de G05-C. G06-B ([#488](https://github.com/RennaN-C/loadx-smart-logistics/issues/488))
+segue em implementação e validação local sobre G06-A. O verificador offline
+de G09 ([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489))
+avança em paralelo sem depender do schema de G07/G08.
+
 `CONFIRMADO`: a implementação local de G05-C reserva `20261119_0045`, com
 `down_revision = 20261115_0044`. Esse identificador não descreve migration
 publicada ou aplicada remotamente; deve ser reconciliado com a base atualizada
