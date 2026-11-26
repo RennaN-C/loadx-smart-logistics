@@ -40,6 +40,13 @@ def _run(db, operation):
 def _drop_g06(db):
     if "organization_id" in {
         column["name"]
+        for column in inspect(db.connection()).get_columns("loading_sessions")
+    }:
+        import_module(
+            "migrations.versions.20261126_0048_scope_loading_sessions"
+        ).downgrade()
+    if "organization_id" in {
+        column["name"]
         for column in inspect(db.connection()).get_columns("load_distributions")
     }:
         import_module(
