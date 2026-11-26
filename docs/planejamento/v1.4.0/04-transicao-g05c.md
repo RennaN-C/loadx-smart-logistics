@@ -11,6 +11,7 @@ remota e o merge continuam sujeitos a aprovação.
 | --- | --- |
 | SQL legado sobre `0044` | Gravação e leitura por ator/chave funcionam |
 | SQL legado sobre `0045` da PR | INSERT falha com SQLSTATE `23502` em `organization_id` |
+| API de `2bef6071` sobre `0045` | POST para `/api/v1/load-distributions/optimize` com chave retorna `500` e a distribuição é revertida |
 | API antiga e nova tentando o mesmo cálculo | Locks `optimize:v1` e `optimize:v2` podem coexistir para o mesmo ator/chave |
 | Ponte experimental em transação revertida | DEFAULT legado permite INSERT antigo, CHECK recusa organização não legada com `23514`, e exigir também o lock v1 detecta a execução antiga |
 | Schema final da PR | Upgrade e `alembic check` passaram sobre clone sintético com solicitação existente |
@@ -34,6 +35,10 @@ ponte exige implementação, PR e novos checks antes de qualquer integração.
    a unicidade `(user_id, request_key)` e criar FKs de organização e membership.
    A API nova envia a organização explicitamente da sessão e filtra consultas
    pelo escopo mesmo durante a ponte. A API antiga vê apenas linhas legadas.
+   Confirmar ausência de dados não legados no ambiente compartilhado e desenhar
+   validação de ownership dos pais para as gravações legadas durante a ponte.
+   Separar os testes A/B em banco próprio. A guarda da coluna não comprova por
+   si só o ownership dos pais enquanto a FK de G06-A estiver ausente.
 2. **Coordenar versões no mesmo PostgreSQL.** Enquanto coexistirem versões,
    a API nova usa primeiro o mesmo lock de sessão v1 que a antiga e depois o v2.
    Aquisição e liberação precisam ocorrer na mesma conexão física direta, com

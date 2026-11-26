@@ -507,9 +507,13 @@ do backup do projeto Neon e a autorização final continuam pendentes.
 está na [branch remota](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06a-distributions)
 em `73a6d15d`, após 119 testes de integração e 51 unitários locais. Sua
 integração depende de G05-C. G06-B ([#488](https://github.com/RennaN-C/loadx-smart-logistics/issues/488))
-segue em implementação e validação local sobre G06-A. O verificador offline
-de G09 ([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489))
-avança em paralelo sem depender do schema de G07/G08.
+segue em validação local sobre G06-A. O verificador offline de G09
+([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489)) foi
+preparado no commit local `982fd8fa` com 26 testes sintéticos. Ele não depende
+do schema de G07/G08. A preparação do contrato de identidade, permissões e
+núcleo comercial (#440/#441) foi registrada no commit local `2c2e8435`, com
+cenários de aceite para troca, grant de proprietário e vencimento. Nenhum
+contrato comercial foi ativado.
 
 `CONFIRMADO`: a implementação local de G05-C reserva `20261119_0045`, com
 `down_revision = 20261115_0044`. Esse identificador não descreve migration
