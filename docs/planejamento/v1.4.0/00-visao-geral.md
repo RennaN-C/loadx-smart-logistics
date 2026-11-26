@@ -494,10 +494,11 @@ da missão, sem indicar que todas as frentes estejam executando simultaneamente.
 
 ### Próxima migration e gate de G05-C
 
-`CONFIRMADO`: a implementação local de G05-C reserva `20261119_0045`, com
-`down_revision = 20261115_0044`. Esse identificador não descreve migration
-publicada ou aplicada remotamente; deve ser reconciliado com a base atualizada
-antes de integrar caso outra migration avance em paralelo.
+`CONFIRMADO`: a cadeia local de G05-C separa a expansão `20261126_0045`, após
+`20261115_0044`, da contração `20261126_0046`. A expansão mantém o default
+legado, a chave anterior e a exclusão entre processos antigos e novos. Somente
+a contração remove esse default e passa à chave organizacional. Esses artefatos
+locais substituem a proposta de migration única; não comprovam aplicação remota.
 
 `CONFIRMADO`: a Issue #476 identifica que `optimization_requests.distribution_id`
 depende de `load_distributions`, pertencente a G06. A mudança segue expansão,
@@ -508,11 +509,10 @@ ator/chave, UUID conhecido, concorrência, rollback e downgrade seguro, além de
 Ruff e regressões de recuperação. A conclusão depende dos resultados executados,
 da revisão e dos checks da PR no SHA final.
 
-`RISCO IDENTIFICADO`: após aplicar `0045`, a versão anterior da API não consegue
-gravar solicitações sem `organization_id`. Os advisory locks também usam chaves
-diferentes nas duas versões. A implantação exige coordenar o término das
-otimizações em curso e a troca da API com a aplicação da migration. Confirmar
-janela, backup restaurável e reconciliação antes de autorizar merge/auto-deploy.
+`RISCO IDENTIFICADO`: a contração `0046` exige retirar os escritores anteriores
+à expansão e drenar suas otimizações. A ponte de compatibilidade `0045` não
+autoriza antecipar a contração. Confirmar janela, backup restaurável, exclusão
+entre processos e reconciliação antes de autorizar merge ou migration remota.
 
 `CONFIRMADO`: G06 depende da integridade adiada de distribuição (`0015`), da
 proteção de planos em operação e da reconciliação após cancelamentos (`0028` e
@@ -520,6 +520,25 @@ proteção de planos em operação e da reconciliação após cancelamentos (`00
 tenant do checklist pelo plano da sessão e do item. Além dos repositórios donos,
 revisar referências em frota, agenda, entregas e relatórios do Loxi. A FK composta
 de recuperação entra quando `load_distributions` tiver ownership comprovado.
+
+### Validação de G05-C e G06-A em 25/11/2026
+
+`CONFIRMADO`: o registro de 25/11 refere-se à proposta original da PR
+[#486](https://github.com/RennaN-C/loadx-smart-logistics/pull/486), com CI,
+segurança, contrato e SonarCloud aprovados no commit `e1d16b0a`. Essa evidência
+não aprova os novos SHAs da expansão, contração ou etapas dependentes. O merge
+continua dependendo de gates e autorização para o rollout correspondente.
+
+`EM ANDAMENTO`: a Issue [#487](https://github.com/RennaN-C/loadx-smart-logistics/issues/487)
+cobre G06-A, agora adaptada à migration `20261126_0047` após a contração
+`20261126_0046`, com FKs compostas de distribuição e
+isolamento das consultas de distribuição e dos agregados do Loxi associados.
+Na implementação original, em PostgreSQL 16 local passaram 119 testes de
+integração e 51 testes unitários. A restauração original de um backup fictício
+em `0044`, seguida das migrations da proposta anterior,
+preservou a solicitação, a distribuição e seus três volumes. `alembic check`
+passou nos dois heads originais. Esses resultados não substituem os testes da
+cadeia renumerada. G06-B ainda precisa isolar sessões e itens de carregamento.
 
 `RISCO IDENTIFICADO`: na base auditada, diagnósticos assinados do Loxi estão
 vinculados ao ator e ao tempo, sem organização; a identidade usada para limpar
