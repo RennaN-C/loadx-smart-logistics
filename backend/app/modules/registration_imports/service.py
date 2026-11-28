@@ -12,6 +12,7 @@ from app.modules.drivers.service import (
     DriverDocumentAlreadyExistsError,
     DriverLicenseNumberAlreadyExistsError,
 )
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.service import ProductCodeAlreadyExistsError
 from app.modules.registration_imports.csv_content import (
     ParsedImport,
@@ -78,11 +79,15 @@ class ImportPreviewMismatchError(Exception):
 
 
 class ImportService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None) -> None:
         self.db = db
+        self.organization_id = organization_id
         self.repository = ImportRepository(db)
 
     def _authorize(self, current_user: User) -> User:
+        # Import history and event keys still use the legacy schema.
+        if self.organization_id != LEGACY_ORGANIZATION_ID:
+            raise ImportForbiddenError
         actor = UserService(self.db).get_user_for_authorization(current_user.id)
         if not has_permission(actor, Permission.IMPORTS_MANAGE):
             raise ImportForbiddenError
