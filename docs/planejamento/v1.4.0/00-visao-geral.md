@@ -477,14 +477,14 @@ da missão, sem indicar que todas as frentes estejam executando simultaneamente.
 | Funcionalidade | Estado atual | Evidência no código ou histórico | Trabalho restante | Dependências | Prioridade | Agente responsável |
 |---|---|---|---|---|---|---|
 | Fundação e G01–G05-B | `CONFIRMADO`: integrados na base auditada | PRs #449, #463, #471, #467, #470, #479, #475, #478 e #481; migrations até `20261115_0044` | Preservar comportamento e repetir regressões nas próximas etapas; não confundir isolamento parcial com liberação multiempresa | Gates de cada nova PR | P0 | A — backend/dados |
-| G05-C: idempotência do otimizador | **EM ANDAMENTO**, implementação em validação | `backend/app/modules/load_planning/optimization_repository.py`, `distribution_models.py`; Issues #485 e #476 | Validar a migration e a recuperação isolada no SHA da PR; integrar após os gates | G05-B; FK composta da distribuição após G06 | P0 | A — backend/dados, coordenador |
-| G06: distribuições e carregamentos | **PENDENTE** de isolamento; fluxo multi-caminhão existente | `load_planning/distribution_models.py`, `distribution_repository.py`; `loading/models.py`, `repository.py` | Ownership das seis tabelas, backfill, FKs compostas, filtros e validação de volumes/partes no mesmo tenant | G05-C; cadastros, pedidos e planos isolados | P0 | A — backend/dados |
+| G05-C: idempotência do otimizador | **EM ANDAMENTO**, expansão e contração implementadas em branches separadas | `backend/app/modules/load_planning/optimization_repository.py`, `distribution_models.py`; Issues #485 e #476 | Validar os SHAs de entrega e o backup do Neon, retirar todas as instâncias antigas antes da contração | G05-B; FK composta da distribuição após G06 | P0 | A — backend/dados, coordenador |
+| G06: distribuições e carregamentos | **EM ANDAMENTO**, G06-A/B preservados em branches remotas | `load_planning/distribution_models.py`, `distribution_repository.py`; `loading/models.py`, `repository.py` | Ownership das seis tabelas, backfill, FKs compostas, filtros e validação de volumes/partes no mesmo tenant | G05-C; cadastros, pedidos e planos isolados | P0 | A — backend/dados |
 | G07: viagens, entregas e cancelamentos | **PENDENTE** de isolamento; transições operacionais existentes | `deliveries/models.py`, `repository.py`, `interruption_service.py`, `cancellation_service.py` | Organização nas consultas, relações e idempotência; preservar transações e histórico de cancelamento/interrupção | G06 | P0 | A — backend/dados; B — segurança |
 | G08: histórico, ocorrências e evidências | **PENDENTE** de isolamento | `status_history/models.py`, `repository.py`; `occurrences/models.py` | Validar referências polimórficas, autoria, evidências, storage e downloads por organização | G07 | P0 | A — backend/dados; B — segurança |
-| G09: anexos e auditoria | **PENDENTE** de isolamento | `attachments/models.py`; `status_history/models.py` (`audit_events`) | FKs e downloads contextuais; separar auditoria PLATFORM/ORGANIZATION e preservar origem no backfill aprovado | G07–G08; matriz de ownership | P0 | A — backend/dados; G — qualidade |
-| G10: notificações, preferências e outbox | **PENDENTE** de isolamento | `notifications/models.py`, `outbox_models.py` | Preferências SECURITY globais e operacionais por membership; tenant em destinatários, deduplicação, workers e retries | G07–G09 | P0 | A — backend/dados; G — qualidade |
-| G11: comandos externos e importações | **PENDENTE** de isolamento | `external_commands/models.py`; `registration_imports/models.py` | Chaves por organização, contexto nos processamentos e validação de cada cadastro importado | Cadastros isolados; G10 | P0 | A — backend/dados; G — qualidade |
-| Login, troca de empresa e RBAC contextual | **PENDENTE** do fluxo completo; fundação organizacional existe | `organizations/models.py`; `auth/dependencies.py`; verificações de `User.role` nos consumidores | Seletor, substituição da sessão, permissões por membership, último administrador e limpeza de estado/cache | G01–G11 e testes negativos; licença antes da liberação comercial | P1 | B — identidade/segurança; F — frontend |
+| G09: anexos e auditoria | **EM ANDAMENTO**, verificador offline em revisão | `attachments/models.py`; `status_history/models.py` (`audit_events`) | FKs e downloads contextuais; separar auditoria PLATFORM/ORGANIZATION e preservar origem no backfill aprovado | G07–G08; matriz de ownership | P0 | A — backend/dados; G — qualidade |
+| G10: notificações, preferências e outbox | **EM ANDAMENTO**, API administrativa limitada ao contexto legado | `notifications/models.py`, `outbox_models.py` | Preferências SECURITY globais e operacionais por membership; tenant em destinatários, deduplicação, workers e retries | G07–G09 | P0 | A — backend/dados; G — qualidade |
+| G11: comandos externos e importações | **EM ANDAMENTO**, fronteiras de sessão e integração implementadas | `external_commands/models.py`; `registration_imports/models.py` | Chaves por organização, contexto nos processamentos e validação de cada cadastro importado | Cadastros isolados; G10 | P0 | A — backend/dados; G — qualidade |
+| Login, troca de empresa e RBAC contextual | **EM ANDAMENTO**, resolução interna de contexto publicada | `organizations/models.py`; `auth/dependencies.py`; verificações de `User.role` nos consumidores | Seletor, substituição da sessão, permissões por membership, último administrador e limpeza de estado/cache | G01–G11 e testes negativos; licença antes da liberação comercial | P1 | B — identidade/segurança; F — frontend |
 | Onboarding, catálogo, assinaturas e portais SaaS | **PENDENTE**; núcleo comercial ainda não implementado | Models da fundação em `organizations`; contratos aprovados nas ADR-050/051 e Issues #442–#446 | Implementar os domínios comerciais, bootstrap seguro e portais separados; backend deve validar RBAC e entitlement independentemente | Isolamento; contratos das Issues #439–#447 | P1 | C — plataforma SaaS; F — frontend |
 | Gateway de pagamentos | **BLOQUEADO** para adapter/homologação por escolha comercial; contratos e simulações podem avançar | ADR-051; Issue #445 | Interface desacoplada, persistência e testes simulados; depois adapter e Sandbox do provedor escolhido | Núcleo comercial; decisão entre Asaas e Mercado Pago | P1 | C — plataforma SaaS; proprietário decide provedor |
 | Loxi | `CONFIRMADO`: chat e ferramentas de leitura implementados; **PENDENTE** de evolução multiempresa e escrita confirmável | `assistant/service.py`, `capabilities.py`, `context.py`; `load_planning/assistant_diagnostics.py` | Revalidar consultas, diagnósticos e permissões por organização; adicionar ações autorizadas, prévia, confirmação, idempotência e auditoria | G01–G11; RBAC e entitlements | P1 | D — Loxi; B — segurança |
@@ -494,33 +494,63 @@ da missão, sem indicar que todas as frentes estejam executando simultaneamente.
 
 ### Próxima migration e gate de G05-C
 
-`CONFIRMADO` (25/11/2026): `desenvolvimento` permanece em `2bef6071`, com
+`CONFIRMADO` (28/11/2026): `desenvolvimento` permanece em `2bef6071`, com
 Alembic `0044` no repositório. A [PR #486](https://github.com/RennaN-C/loadx-smart-logistics/pull/486)
 segue aberta, com [CI #1309](https://github.com/RennaN-C/loadx-smart-logistics/actions/runs/44646932255)
 e SonarCloud aprovados em `e1d16b0a`. A prova de coexistência em PostgreSQL 16
 reproduziu a falha da gravação legada após `0045` e a independência dos locks
-v1/v2. O [procedimento de transição](04-transicao-g05c.md) especifica a ponte
-expand/contract, a alternativa de janela controlada e a recuperação. A evidência
-do backup do projeto Neon e a autorização final continuam pendentes.
+v1/v2 da revisão original. A [expansão `40601d07`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g05c-expand)
+passou em 31 testes, incluindo quatro cenários HTTP com duas versões e o mesmo
+PostgreSQL 16. A [contração `921d66ba`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g05c-contract)
+passou em 46 testes, incluindo coexistência com a expansão, recuperação e rollback
+que recusa histórico não legado. `alembic check` passou nos dois heads. O [procedimento de
+transição](04-transicao-g05c.md) cobre a ponte expand/contract, a alternativa de
+janela controlada e a recuperação. A evidência do backup do projeto Neon e a
+autorização final continuam pendentes.
 
 `CONFIRMADO`: G06-A ([#487](https://github.com/RennaN-C/loadx-smart-logistics/issues/487))
 está na [branch remota](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06a-distributions)
 em `73a6d15d`, após 119 testes de integração e 51 unitários locais. Sua
 integração depende de G05-C. G06-B ([#488](https://github.com/RennaN-C/loadx-smart-logistics/issues/488))
-está no commit local `817d13d5`, com migration `0047`, escopo por organização
+está na [branch remota](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06b-loading)
+em `817d13d5`, com a migration `20261125_0047` da pilha original, escopo por organização
 nas sessões e itens e FKs que exigem o mesmo plano. Duas rodadas direcionadas
 no PostgreSQL 16 passaram com 98 e 71 testes. Ruff e 38 unitários direcionados
 passaram. A suíte unitária completa em Linux/Python 3.12 passou com 1.762 testes
 e o `alembic check` confirmou `0047`. A suíte unitária ampla em Windows
 apresentou falhas também reproduzidas em `73a6d15d`.
-O verificador offline de G09
-([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489)) foi
-preparado no commit local `982fd8fa` com 26 testes sintéticos. Ele não depende
-do schema de G07/G08 e está em revisão na [PR #490](https://github.com/RennaN-C/loadx-smart-logistics/pull/490).
+As branches adaptadas [G06-A `772351b9`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06a-after-contract)
+e [G06-B `9ef1f9f2`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06b-after-contract)
+descendem de `921d66ba` com revisões `20261126_0047` e `20261126_0048`.
+Passaram 95 testes em G06-A e 241 na suíte ampliada de G06-B. Os SHAs originais
+continuam disponíveis para comparação.
+O verificador offline de G09 ([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489))
+está em revisão na [PR #490](https://github.com/RennaN-C/loadx-smart-logistics/pull/490).
+Seu SHA `0c4733db` traz a fixture de vigência relativa. 47 testes de autenticação
+e 26 do verificador passaram localmente. A [CI #1311](https://github.com/RennaN-C/loadx-smart-logistics/actions/runs/45742147770)
+aprovou 3.364 testes no backend e os jobs de frontend e segurança. Também passaram o
+[contrato](https://github.com/RennaN-C/loadx-smart-logistics/actions/runs/45742147765)
+e [SonarCloud](https://sonarcloud.io/dashboard?id=RennaN-C_loadx-smart-logistics&pullRequest=490).
 A preparação do contrato de identidade, permissões e
 núcleo comercial (#440/#441) foi registrada no commit local `2c2e8435`, com
 cenários de aceite para troca, grant de proprietário e vencimento. Nenhum
 contrato comercial foi ativado.
+
+`CONFIRMADO`: [identidade contextual `1c0ade02`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/identity-context-resolution)
+resolve papel, perfil e motorista no contexto validado da sessão. A suíte local
+passou em 295 casos. O [bootstrap `f39ed297`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/platform-owner-bootstrap)
+de `PLATFORM_OWNER` exige execução administrativa fora de HTTP, usuário ativo
+com MFA e referências de aprovação. Passaram 28 testes específicos e 67 de
+regressão. Nenhuma concessão foi executada fora dos testes.
+
+`CONFIRMADO`: [G10 `7cdf3e12`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g10-outbox-admission)
+exige contexto legado na API administrativa da outbox. Em 60 testes PostgreSQL
+16, passaram também a recuperação em processos separados e as regressões de
+OpenAPI. [G11 `1c1fdb37`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g11-import-admission)
+condiciona importações e seu histórico ao contexto legado validado e vincula
+comandos externos à organização configurada no emissor autenticado. Passaram 82
+casos de importação, CSV e OpenAPI e 90 de comandos e webhook. O isolamento
+persistente desses dois grupos depende dos schemas anteriores.
 
 ### Contratos que liberam os próximos recortes
 
@@ -537,7 +567,7 @@ acima registraram 205 testes aprovados no Windows. Um caso com payload grande
 teve erros de setup e teardown pelo limite de 32.767 caracteres de variável de
 ambiente. Os quatro casos de conteúdo inválido de anexo passaram na repetição
 em Linux/Python 3.12 com PostgreSQL 16. Isso é uma linha de base anterior à
-migração de G07–G11. A CI da PR #490 segue em execução.
+migração de G07–G11.
 
 `RISCO IDENTIFICADO` para G10: `OutboxRepository.stage` grava a chave estável
 do evento, usada no envelope entregue pelo worker. A migração não deve regenerar
@@ -546,10 +576,10 @@ precisa preservar a deduplicação durante retries e respeitar o tamanho do
 campo `outbox_events.idempotency_key`. Exercitar replay durante a transição das
 versões do worker e término de leases antes de aprovar o encadeamento.
 
-`CONFIRMADO`: a implementação local de G05-C reserva `20261119_0045`, com
-`down_revision = 20261115_0044`. Esse identificador não descreve migration
-publicada ou aplicada remotamente; deve ser reconciliado com a base atualizada
-antes de integrar caso outra migration avance em paralelo.
+`CONFIRMADO`: a pilha candidata usa `20261115_0044` → `20261126_0045` (expansão)
+→ `20261126_0046` (contração). G06-A/B passam às revisões candidatas
+`20261126_0047` e `20261126_0048`. A expansão é o único head candidato do primeiro
+deploy. A contração só é aplicável após comprovar a retirada dos processos antigos.
 
 `CONFIRMADO`: a Issue #476 identifica que `optimization_requests.distribution_id`
 depende de `load_distributions`, pertencente a G06. A mudança segue expansão,
@@ -560,11 +590,11 @@ ator/chave, UUID conhecido, concorrência, rollback e downgrade seguro, além de
 Ruff e regressões de recuperação. A conclusão depende dos resultados executados,
 da revisão e dos checks da PR no SHA final.
 
-`RISCO IDENTIFICADO`: após aplicar `0045`, a versão anterior da API não consegue
-gravar solicitações sem `organization_id`. Os advisory locks também usam chaves
-diferentes nas duas versões. A implantação exige coordenar o término das
-otimizações em curso e a troca da API com a aplicação da migration. Confirmar
-janela, backup restaurável e reconciliação antes de autorizar merge/auto-deploy.
+`RISCO IDENTIFICADO`: aplicar a migration original da PR #486 em um único deploy
+rompe a escrita da versão anterior. A ponte temporária da candidata usa conexão
+PostgreSQL direta para preservar o advisory lock até o commit. As operações
+longas e sem chave devem entrar na contagem de drenagem por instância se o
+ensaio operacional indicar necessidade de janela.
 
 `CONFIRMADO`: G06 depende da integridade adiada de distribuição (`0015`), da
 proteção de planos em operação e da reconciliação após cancelamentos (`0028` e
