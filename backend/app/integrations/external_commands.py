@@ -22,8 +22,11 @@ from app.modules.external_commands.schemas import CommandName
 class TrustedIntegration:
     integration_id: str
     capabilities: frozenset[CommandName]
+    organization_id: uuid.UUID = field(kw_only=True)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.organization_id, uuid.UUID):
+            raise TypeError("invalid configured integration organization")
         if re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", self.integration_id) is None:
             raise ValueError("invalid configured integration identity")
         if not isinstance(self.capabilities, frozenset) or not self.capabilities <= set(
@@ -66,13 +69,17 @@ class HmacExternalAuthenticator:
 
 
 class BoundExternalActorResolver:
-    def __init__(self, bindings: Mapping[tuple[str, str], uuid.UUID]) -> None:
+    def __init__(
+        self, bindings: Mapping[tuple[uuid.UUID, str, str], uuid.UUID]
+    ) -> None:
         if any(not isinstance(value, uuid.UUID) for value in bindings.values()):
             raise ValueError("actor bindings require UUID values")
         self._bindings = MappingProxyType(dict(bindings))
 
     def resolve(self, integration: TrustedIntegration, subject: str) -> uuid.UUID:
-        actor_id = self._bindings.get((integration.integration_id, subject))
+        actor_id = self._bindings.get(
+            (integration.organization_id, integration.integration_id, subject)
+        )
         if actor_id is None:
             raise ExternalCommandError(ExternalCommandErrorCode.FORBIDDEN)
         return actor_id
