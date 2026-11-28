@@ -29,6 +29,10 @@ class TripRepository:
             Trip.driver_id == driver_id, Trip.organization_id == self.organization_id
         )
 
+    def ids_in_organization(self) -> Select[tuple[uuid.UUID]]:
+        """Composable scope for public references; includes historical trips."""
+        return self._trip_ids()
+
     def get(self, trip_id: uuid.UUID) -> Trip | None:
         statement = (
             select(Trip)

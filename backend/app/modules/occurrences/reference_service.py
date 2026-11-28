@@ -5,6 +5,7 @@ from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
 from app.modules.occurrences.repository import OccurrenceRepository
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 @dataclass(frozen=True)
@@ -16,8 +17,10 @@ class OccurrenceNotificationOrigin:
 class OccurrenceReferenceService:
     """Read-only origin validation; does not expose occurrence content."""
 
-    def __init__(self, db: Session) -> None:
-        self.repository = OccurrenceRepository(db)
+    def __init__(
+        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
+    ) -> None:
+        self.repository = OccurrenceRepository(db, organization_id)
 
     def count_occurrences(self) -> int:
         return self.repository.count_all()
