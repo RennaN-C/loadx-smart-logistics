@@ -36,6 +36,7 @@ from app.modules.notifications.models import (
 )
 from app.modules.occurrences.models import Occurrence
 from app.modules.orders.models import Order, OrderItem
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.trucks.models import Truck
@@ -58,10 +59,19 @@ class Scenario:
         return ExternalCommandService(
             self.factory,
             HmacExternalAuthenticator(
-                TrustedIntegration("fixture", frozenset(CommandName)), SecretBytes(KEY)
+                TrustedIntegration(
+                    "fixture",
+                    frozenset(CommandName),
+                    organization_id=LEGACY_ORGANIZATION_ID,
+                ),
+                SecretBytes(KEY),
             ),
             BoundExternalActorResolver(
-                {("fixture", "fixture-subject"): self.actors[actor]}
+                {
+                    (LEGACY_ORGANIZATION_ID, "fixture", "fixture-subject"): self.actors[
+                        actor
+                    ]
+                }
             ),
             clock=kwargs.pop("clock", lambda: NOW),
             **kwargs,
@@ -226,7 +236,7 @@ def test_inactive_driver_and_missing_user_fail_closed(scenario):
         scenario.service("driver").process(body, sign(body))
     service = scenario.service()
     service.actor_resolver = BoundExternalActorResolver(
-        {("fixture", "fixture-subject"): uuid.uuid4()}
+        {(LEGACY_ORGANIZATION_ID, "fixture", "fixture-subject"): uuid.uuid4()}
     )
     with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):
         service.process(body, sign(body))

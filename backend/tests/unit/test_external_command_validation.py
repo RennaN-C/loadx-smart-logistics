@@ -16,6 +16,7 @@ from app.integrations.external_commands import (
 from app.modules.external_commands.errors import ExternalCommandError
 from app.modules.external_commands.schemas import CommandName
 from app.modules.external_commands.service import MAX_BODY_BYTES, ExternalCommandService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 NOW = datetime(2026, 10, 6, 12, tzinfo=UTC)
 KEY = bytes(range(32))
@@ -39,10 +40,12 @@ def sign(body: bytes) -> str:
     return hmac.new(KEY, body, hashlib.sha256).hexdigest()
 
 
-def validation_service(**kwargs):
+def validation_service(*, organization_id=LEGACY_ORGANIZATION_ID, **kwargs):
     factory = Mock(side_effect=AssertionError("database must not be used"))
     resolver = Mock(side_effect=AssertionError("actor must not be resolved"))
-    trusted = TrustedIntegration("fixture", frozenset(CommandName))
+    trusted = TrustedIntegration(
+        "fixture", frozenset(CommandName), organization_id=organization_id
+    )
     service = ExternalCommandService(
         factory,
         HmacExternalAuthenticator(trusted, SecretBytes(KEY)),
@@ -53,6 +56,15 @@ def validation_service(**kwargs):
     return service, factory, resolver
 
 
+def test_signed_command_from_another_organization_stops_before_actor_or_database():
+    service, factory, resolver = validation_service(organization_id=uuid.uuid4())
+    body = command_body()
+    with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):
+        service.process(body, sign(body))
+    factory.assert_not_called()
+    resolver.resolve.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "updates",
     (
@@ -60,6 +72,7 @@ def validation_service(**kwargs):
         {"user_id": str(uuid.uuid4())},
         {"permissions": ["all"]},
         {"integration_id": "spoofed"},
+        {"organization_id": str(uuid.uuid4())},
         {"command": "NEW_COMMAND"},
         {"version": True},
         {"version": "1"},
@@ -158,7 +171,10 @@ def test_authenticity_is_checked_before_payload_and_logs_are_allowlisted(caplog)
 def test_missing_integration_capability_never_resolves_an_actor():
     service, factory, resolver = validation_service()
     service.authenticator = HmacExternalAuthenticator(
-        TrustedIntegration("fixture", frozenset()), SecretBytes(KEY)
+        TrustedIntegration(
+            "fixture", frozenset(), organization_id=LEGACY_ORGANIZATION_ID
+        ),
+        SecretBytes(KEY),
     )
     body = command_body()
     with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):

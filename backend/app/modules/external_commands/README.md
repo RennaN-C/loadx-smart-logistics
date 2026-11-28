@@ -12,10 +12,10 @@ com bytes originais. Configure no servidor, nunca a partir de campos do request:
 - `session_factory`: fábrica de Sessions novas, dedicadas, ligadas ao PostgreSQL;
   em runtime use `SessionLocal`, sem transação de request anterior ou writes pendentes;
 - `ExternalAuthenticator`: autentica antes do parsing e retorna `TrustedIntegration`
-  com integration_id/capabilities controlados pelo servidor;
+  com organização, integration_id e capabilities controlados pelo servidor;
 - `ExternalActorResolver`: resolve subject somente por vínculo previamente
   aprovado no servidor; `BoundExternalActorResolver` copia um mapa imutável
-  `(integration_id, subject) -> UUID de usuário`. Não converte subject em user_id;
+  `(organization_id, integration_id, subject) -> UUID de usuário`. Não converte subject em user_id;
 - `HmacExternalAuthenticator`: implementação genérica opcional, HMAC-SHA-256 sobre
   todos os bytes, assinatura hexadecimal minúscula de 64 caracteres, comparação
   constante, chave `SecretBytes` com ao menos 32 bytes e exclusiva por integração.
@@ -26,6 +26,11 @@ impede alteração de papel/atividade/vínculo durante a transação. DRIVER req
 motorista ativo/vinculado sob lock. ADMIN e CHECKER não operam viagens/entregas.
 LOGISTICS_MANAGER e DRIVER continuam sujeitos à autorização por objeto do domínio.
 Capability é restrição adicional da integração, nunca uma concessão ao usuário.
+
+`CONFIRMADO` no recorte inicial de G11: o emissor controlado existente tem
+organização legada definida na composição do servidor. Integrações autenticadas
+fora desse contexto são recusadas antes de resolver o ator ou acessar a tabela
+legada de idempotência. O envelope recebido não fornece a organização.
 
 ## Envelope versão 1
 

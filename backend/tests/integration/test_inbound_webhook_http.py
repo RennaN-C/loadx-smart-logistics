@@ -19,6 +19,7 @@ from app.main import create_app
 from app.modules.external_commands.models import ExternalCommand
 from app.modules.external_commands.repository import ExternalCommandRepository
 from app.modules.external_commands.schemas import CommandName
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 from tests.integration.test_external_commands import Scenario, scenario
 from tests.unit.test_external_command_validation import KEY, NOW, sign
@@ -81,7 +82,11 @@ def test_http_requires_binding_and_capability(scenario, restriction):
             from pydantic import SecretBytes
 
             commands.authenticator = HmacExternalAuthenticator(
-                TrustedIntegration("fixture", frozenset({CommandName.START_TRIP})),
+                TrustedIntegration(
+                    "fixture",
+                    frozenset({CommandName.START_TRIP}),
+                    organization_id=LEGACY_ORGANIZATION_ID,
+                ),
                 SecretBytes(KEY),
             )
         assert post(client, scenario.body()).status_code == 403

@@ -13,6 +13,7 @@ from app.integrations.external_commands import (
     TrustedIntegration,
 )
 from app.modules.external_commands.service import ExternalCommandService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 INBOUND_INTEGRATION_ID = "loadx-controlled-webhook"
 MAX_IN_FLIGHT = 4
@@ -35,13 +36,15 @@ def build_inbound_webhook(settings: Settings) -> InboundWebhookRuntime | None:
     assert settings.inbound_webhook_signing_key is not None
     authenticator = HmacExternalAuthenticator(
         TrustedIntegration(
-            INBOUND_INTEGRATION_ID, frozenset(settings.inbound_webhook_capabilities)
+            INBOUND_INTEGRATION_ID,
+            frozenset(settings.inbound_webhook_capabilities),
+            organization_id=LEGACY_ORGANIZATION_ID,
         ),
         settings.inbound_webhook_signing_key,
     )
     resolver = BoundExternalActorResolver(
         {
-            (INBOUND_INTEGRATION_ID, subject): actor_id
+            (LEGACY_ORGANIZATION_ID, INBOUND_INTEGRATION_ID, subject): actor_id
             for subject, actor_id in settings.inbound_webhook_bindings.items()
         }
     )
