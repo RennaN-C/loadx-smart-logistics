@@ -1,7 +1,9 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from importlib import import_module
 from threading import Barrier
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import delete, func, select
@@ -9,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.modules.auth.models import AuthSession
+from app.modules.auth.sessions import AuthSessionService
 from app.modules.customers.models import Customer, CustomerAddress
 from app.modules.customers.service import (
     CustomerDocumentAlreadyExistsError,
@@ -16,6 +19,7 @@ from app.modules.customers.service import (
 )
 from app.modules.drivers.models import Driver, DriverDocument
 from app.modules.drivers.service import DriverDocumentAlreadyExistsError, DriverService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.models import Product
 from app.modules.products.schemas import ProductCreate
 from app.modules.products.service import ProductCodeAlreadyExistsError, ProductService
@@ -249,6 +253,27 @@ def test_file_hash_change_event_conflict_and_fresh_duplicate_check(
 @pytest.mark.parametrize("role", ["CHECKER", "DRIVER"])
 def test_every_operation_enforces_rbac(client, session_factory, role):
     headers = issue_session_headers(session_factory, user_in_db(session_factory, role))
+    _assert_every_operation_is_forbidden(client, headers)
+
+
+@pytest.mark.parametrize("has_organization", [False, True])
+def test_every_operation_requires_legacy_session_context(
+    client, importer, monkeypatch, has_organization
+):
+    resolve_session = AuthSessionService.resolve_session
+    active_id = uuid.uuid4() if has_organization else None
+
+    def resolve_with_context(service, token):
+        resolved = resolve_session(service, token)
+        return replace(
+            resolved, auth_session=SimpleNamespace(active_organization_id=active_id)
+        )
+
+    monkeypatch.setattr(AuthSessionService, "resolve_session", resolve_with_context)
+    _assert_every_operation_is_forbidden(client, importer)
+
+
+def _assert_every_operation_is_forbidden(client, headers):
     for method, path, data in [
         ("get", PATH, None),
         ("get", f"{PATH}/{uuid.uuid4()}", None),
@@ -486,7 +511,9 @@ def test_concurrent_confirmation_uses_real_commits(postgres_engine, same_event):
                 event_id=event if same_event else uuid.uuid4(),
             )
             barrier.wait(timeout=10)
-            return ImportService(db).confirm("products", data, current_user=actor)
+            return ImportService(db, LEGACY_ORGANIZATION_ID).confirm(
+                "products", data, current_user=actor
+            )
 
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
