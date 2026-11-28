@@ -58,23 +58,27 @@ class OrganizationMembershipRepository:
         return membership
 
     def active_organization_id_for_user(self, user_id: uuid.UUID) -> uuid.UUID | None:
+        membership = self.get_active_membership(user_id, LEGACY_ORGANIZATION_ID)
+        return membership.organization_id if membership is not None else None
+
+    def get_active_membership(
+        self, user_id: uuid.UUID, organization_id: uuid.UUID
+    ) -> OrganizationMembership | None:
+        """Read fresh membership data within the enabled legacy boundary."""
         return self.db.scalar(
-            select(OrganizationMembership.organization_id)
+            select(OrganizationMembership)
             .join(
                 Organization,
                 Organization.id == OrganizationMembership.organization_id,
             )
             .where(
                 OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
+                OrganizationMembership.organization_id == organization_id,
                 OrganizationMembership.user_id == user_id,
                 OrganizationMembership.status == "ACTIVE",
                 Organization.status == "ACTIVE",
             )
-            .order_by(
-                OrganizationMembership.created_at.asc(),
-                OrganizationMembership.id.asc(),
-            )
-            .limit(1)
+            .execution_options(populate_existing=True)
         )
 
     def has_membership_for_user(self, user_id: uuid.UUID) -> bool:
@@ -88,21 +92,4 @@ class OrganizationMembershipRepository:
         )
 
     def is_active_member(self, user_id: uuid.UUID, organization_id: uuid.UUID) -> bool:
-        return (
-            self.db.scalar(
-                select(OrganizationMembership.id)
-                .join(
-                    Organization,
-                    Organization.id == OrganizationMembership.organization_id,
-                )
-                .where(
-                    OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
-                    OrganizationMembership.user_id == user_id,
-                    OrganizationMembership.organization_id == organization_id,
-                    OrganizationMembership.status == "ACTIVE",
-                    Organization.status == "ACTIVE",
-                )
-                .limit(1)
-            )
-            is not None
-        )
+        return self.get_active_membership(user_id, organization_id) is not None
