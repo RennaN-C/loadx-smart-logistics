@@ -291,3 +291,13 @@ O contexto ainda não é exposto como seletor/troca de empresa e não substitui
 `User.role` na autorização. O produto continua single-tenant até concluir
 organization_id, FKs compostas, filtros explícitos e testes de isolamento em
 todos os módulos.
+
+## Contexto organizacional interno
+
+`CONFIRMADO`: emissão e resolução usam `OrganizationContextService` do módulo de
+organizações. A resolução anexa `ResolvedOrganizationContext` imutável ao objeto
+interno `ResolvedAuthSession`, com os dados atuais da membership persistida.
+Contexto inexistente, membership/organização inativa ou organização não legada
+mantêm as recusas e revogações de sessão existentes. Cabeçalho, query e body não
+escolhem esse contexto. Nenhum DTO público, cookie, MFA ou permissão operacional
+é alterado; o RBAC contextual completo e a troca permanecem pendentes de #441.
