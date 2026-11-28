@@ -4,8 +4,10 @@ from tests.integration.auth_helpers import delete_fixture_organization_context
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta
 from threading import Barrier
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -16,6 +18,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.exceptions import ApiError
 from app.integrations.outbox import PermanentDeliveryError, TransientDeliveryError
 from app.modules.auth.models import AuthSession
+from app.modules.auth.sessions import AuthSessionService
 from app.modules.notifications.models import (
     NotificationRecipient,
     OperationalNotification,
@@ -391,6 +394,41 @@ def test_api_paging_source_sanitization_csrf_and_idempotency(client, queued):
     assert (
         client.get(BASE + "/summary", headers=headers).json()["counts"]["PENDING"] == 1
     )
+
+
+@pytest.mark.parametrize("has_organization", [False, True])
+def test_outbox_admin_api_requires_legacy_context(
+    client, queued, monkeypatch, has_organization
+):
+    s, identifier, _ = queued
+    headers = issue_session_headers(s.factory, s.actors["admin"])
+    resolve_session = AuthSessionService.resolve_session
+    active_id = uuid.uuid4() if has_organization else None
+
+    def resolve_with_context(service, token):
+        resolved = resolve_session(service, token)
+        return replace(
+            resolved, auth_session=SimpleNamespace(active_organization_id=active_id)
+        )
+
+    monkeypatch.setattr(AuthSessionService, "resolve_session", resolve_with_context)
+    for suffix in (
+        "",
+        "/summary",
+        f"/{identifier}",
+        f"/{identifier}/attempts",
+        f"/{identifier}/source",
+    ):
+        response = client.get(BASE + suffix, headers=headers)
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "AUTH_FORBIDDEN"
+    result = client.post(
+        f"{BASE}/{identifier}/retry",
+        headers=headers,
+        json={"command_id": str(uuid.uuid4())},
+    )
+    assert result.status_code == 403, result.text
+    assert result.json()["code"] == "AUTH_FORBIDDEN"
 
 
 def test_simultaneous_manual_commands_only_one_reset_and_audit(queued, monkeypatch):

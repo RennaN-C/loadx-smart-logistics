@@ -136,6 +136,10 @@ administração; `worker.py` é processo separado, sem depender do ciclo HTTP.
 Contrato e tabelas em docs/03–05. WhatsApp continua **somente simulado**. Não há
 webhook de saída aprovado; webhook OC83 continua sendo entrada autenticada.
 
+`CONFIRMADO` no recorte inicial de G10: a API administrativa da outbox exige
+a organização legada na sessão, inclusive para resumo, tentativas e retry.
+A fila histórica e as chaves entregues pelo worker continuam no formato atual.
+
 ### Execução local e Render (configuração proposta, sem deploy)
 
 1. Pausar escritores/worker antigos e confirmar backup; aplicar `alembic upgrade head`.
