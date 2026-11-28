@@ -38,3 +38,26 @@ logísticos ainda não possuem `organization_id`; os repositórios ainda não es
 escopados e RLS não foi habilitado. Não cadastrar uma segunda organização nem
 ativar multiempresa até concluir o scoping integral de dados, APIs, jobs,
 relatórios, anexos, auditoria, notificações e Loxi.
+
+## Resolução interna de contexto — preparação de #441
+
+`CONFIRMADO`: `OrganizationContextService.resolve(user_id, organization_id)` é a
+fronteira pública consumida pela emissão e resolução de sessões de autenticação.
+O chamador autentica a identidade global; o serviço revalida membership e
+organização ativas e devolve `ResolvedOrganizationContext`, snapshot imutável de
+organização, vínculo, usuário, papel, perfil e motorista da membership.
+
+A consulta recarrega o vínculo do banco mesmo quando já existe objeto no identity
+map. O snapshot anterior não muda ao revalidar; não deve ser reutilizado como
+cache de autorização em outra requisição. Contexto ausente ou não legado é
+recusado, sem fallback para qualquer outro vínculo ativo do mesmo usuário.
+
+`ResolvedAuthSession.organization_context` é interno: não muda o JSON de login ou
+`/auth/me`. A existência de papel no snapshot não migra o RBAC operacional, que
+continua usando `User` nesta fase. Não há seleção/troca de empresa, grant de
+proprietário, entitlement, nova tabela ou migration nesta fatia.
+
+A regressão específica está em
+[`test_organization_context.py`](../../../tests/integration/test_organization_context.py):
+isolamento A/B sem fallback, invalidação por suspensão, leitura atual da
+membership, snapshot imutável e separação dos campos globais de compatibilidade.
