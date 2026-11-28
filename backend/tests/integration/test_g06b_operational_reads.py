@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.modules.deliveries.models import Trip
 from app.modules.drivers.models import Driver
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from tests.integration.test_tenancy_g06b import loading_pair
 
 __all__ = ("loading_pair",)
@@ -41,8 +42,16 @@ def test_loading_agenda_keeps_foreign_session_out_of_local_events(
         db.flush()
         db.add_all(
             (
-                Trip(load_plan_id=scenario.load_plan_id, driver_id=scenario.driver_id),
-                Trip(load_plan_id=foreign["plan"], driver_id=driver.id),
+                Trip(
+                    organization_id=LEGACY_ORGANIZATION_ID,
+                    load_plan_id=scenario.load_plan_id,
+                    driver_id=scenario.driver_id,
+                ),
+                Trip(
+                    organization_id=foreign["organization"],
+                    load_plan_id=foreign["plan"],
+                    driver_id=driver.id,
+                ),
             )
         )
         db.commit()

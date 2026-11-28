@@ -78,7 +78,11 @@ class AssistantMetricsRepository:
             select(
                 Delivery.order_id, func.max(Delivery.delivered_at).label("completed_at")
             )
-            .where(Delivery.status == "DELIVERED")
+            .join(Trip, Trip.id == Delivery.trip_id)
+            .where(
+                Delivery.status == "DELIVERED",
+                Trip.organization_id == LEGACY_ORGANIZATION_ID,
+            )
             .group_by(Delivery.order_id)
             .subquery()
         )
@@ -97,6 +101,7 @@ class AssistantMetricsRepository:
             .join(Trip, Trip.id == Delivery.trip_id)
             .where(
                 Trip.started_at >= start,
+                Trip.organization_id == LEGACY_ORGANIZATION_ID,
                 Trip.started_at < end,
                 Delivery.status != "CANCELED",
             )
@@ -104,7 +109,9 @@ class AssistantMetricsRepository:
         legs = (
             select(func.count(Delivery.id))
             .join(Order, Order.id == Delivery.order_id)
+            .join(Trip, Trip.id == Delivery.trip_id)
             .where(
+                Trip.organization_id == LEGACY_ORGANIZATION_ID,
                 Delivery.delivered_at >= start,
                 Delivery.delivered_at < end,
                 Delivery.status == "DELIVERED",
@@ -137,7 +144,11 @@ class AssistantMetricsRepository:
         }
 
     def fleet(self, start, end) -> dict:
-        trips = select(Trip.id).where(Trip.started_at >= start, Trip.started_at < end)
+        trips = select(Trip.id).where(
+            Trip.started_at >= start,
+            Trip.started_at < end,
+            Trip.organization_id == LEGACY_ORGANIZATION_ID,
+        )
         plan_ids = select(Trip.load_plan_id).where(Trip.id.in_(trips)).distinct()
         plans = self.db.execute(
             select(
@@ -149,7 +160,9 @@ class AssistantMetricsRepository:
             ).where(LoadPlan.id.in_(plan_ids))
         ).one()
         finished = select(func.count(Trip.id)).where(
-            Trip.finished_at >= start, Trip.finished_at < end
+            Trip.organization_id == LEGACY_ORGANIZATION_ID,
+            Trip.finished_at >= start,
+            Trip.finished_at < end,
         )
         return {
             "trips_started": int(

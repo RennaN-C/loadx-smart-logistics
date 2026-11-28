@@ -504,6 +504,12 @@ Checklist materializado dos volumes posicionados no plano.
 
 ### `trips`
 
+`CONFIRMADO`: G07-A em preparação local adiciona `organization_id` obrigatório,
+unicidade de referência `(organization_id,id)` e FKs compostas para plano e
+motorista da mesma organização. O backfill só aceita viagens cujos dois pais
+existam na organização legada; preserva IDs, status e timestamps. Não habilita
+segunda empresa nem conclui ownership de entregas/eventos, reservado a G07-B.
+
 Viagens vinculadas ao plano carregado.
 
 - `id`: UUID, PK.

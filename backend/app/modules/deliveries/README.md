@@ -7,6 +7,43 @@ política aprovada pela equipe.
 
 Viagem, entregas, estados e histórico. Roteirização externa não entra no MVP.
 
+## G07-A — ownership das viagens (#491)
+
+`CONFIRMADO`: implementação local sobre a preparação G06-B; ainda sem integração.
+`trips.organization_id` é obrigatório e deriva do contexto validado da sessão.
+FKs compostas para plano e motorista impedem viagem com pais de organizações
+diferentes. IDs, vínculo único ao plano, status e timestamps são preservados.
+Repositories, fronteira pública e consultas de entregas por viagem filtram o
+tenant; um UUID já carregado no identity map não contorna esse recorte.
+
+`CONFIRMADO`: o serviço operacional continua recusando organização diferente
+da legada. Cabeçalhos, query ou body não selecionam a organização; body segue
+o contrato existente. Agenda e métricas de viagens usam o mesmo recorte legado.
+Esta etapa não amplia papéis, permissões, estados ou acesso aos dados do motorista.
+
+`RISCO IDENTIFICADO`: entregas e seus eventos ainda não possuem ownership
+materializado. As leituras por viagem herdam o escopo de `trips`, mas FKs
+definitivas de entrega/pedido/parte, exceções, interrupções e cancelamentos
+permanecem G07-B. Histórico/ocorrências/evidências continuam dependentes de G08;
+segunda organização operacional permanece bloqueada.
+
+`CONFIRMADO`: migration local `20261126_0049` usa `20261126_0048` como pai,
+na pilha G06-B adaptada à expansão/contração do ownership de otimização. Não é
+migration publicada. Upgrade recusa pais ausentes, cruzados ou não legados
+antes de adicionar coluna; downgrade recusa viagens não legadas. Nenhuma
+migration anterior é reescrita por este recorte.
+
+`RISCO IDENTIFICADO`: após a remoção do default temporário, processos antigos
+que gravem viagens sem organização falham fechado. Antes de um rollout, validar
+a substituição desses processos e a janela de compatibilidade; aprovação desta
+preparação local não autoriza executar Alembic em ambiente remoto.
+
+Validação PostgreSQL 16 em banco `loadx_test` exclusivo:
+
+```powershell
+python -m pytest -q tests/integration/test_tenancy_g07a.py tests/integration/test_deliveries_api.py
+```
+
 ## Estrutura implementada
 
 - `models.py`: entidades SQLAlchemy do módulo.

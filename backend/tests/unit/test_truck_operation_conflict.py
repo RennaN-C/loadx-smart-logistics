@@ -162,6 +162,7 @@ def test_active_trip_reserves_truck(
 
     db_session.add(
         Trip(
+            organization_id=plan.organization_id,
             load_plan_id=plan.id,
             driver_id=driver.id,
             status=status,
@@ -194,6 +195,7 @@ def test_finished_trip_releases_truck(
     )
     db_session.add(
         Trip(
+            organization_id=plan.organization_id,
             load_plan_id=plan.id,
             driver_id=driver.id,
             status="FINISHED",

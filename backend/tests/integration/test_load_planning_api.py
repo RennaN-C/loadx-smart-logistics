@@ -1768,6 +1768,7 @@ def test_continuity_reports_actual_loading_and_trip_without_writing(
         db.add(driver)
         db.flush()
         trip = Trip(
+            organization_id=driver.organization_id,
             load_plan_id=uuid.UUID(created["id"]),
             driver_id=driver.id,
             status="SCHEDULED",

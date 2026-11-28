@@ -23,6 +23,7 @@ from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.orders.models import Order
 from app.modules.orders.service import OrderService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.schemas import StatusHistoryCreate
 from app.modules.status_history.service import StatusHistoryService
@@ -131,15 +132,19 @@ class TripService:
         self,
         db: Session,
         *,
+        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
         loading_reference_service: LoadingReferenceService | None = None,
         notification_service: OperationalNotificationService | None = None,
     ) -> None:
+        if organization_id != LEGACY_ORGANIZATION_ID:
+            raise TripAccessForbiddenError
         self.db = db
-        self.repository = TripRepository(db)
+        self.organization_id = organization_id
+        self.repository = TripRepository(db, organization_id)
         self.driver_service = DriverService(db)
-        self.load_plan_reference_service = LoadPlanReferenceService(db)
+        self.load_plan_reference_service = LoadPlanReferenceService(db, organization_id)
         self.loading_reference_service = (
-            loading_reference_service or LoadingReferenceService(db)
+            loading_reference_service or LoadingReferenceService(db, organization_id)
         )
         self.notification_service = (
             notification_service or OperationalNotificationService()
@@ -236,6 +241,7 @@ class TripService:
                 )
 
             trip = Trip(
+                organization_id=self.organization_id,
                 load_plan_id=load_plan.id,
                 driver_id=driver.id,
                 status="SCHEDULED",

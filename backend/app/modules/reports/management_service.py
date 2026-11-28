@@ -16,6 +16,7 @@ from app.modules.deliveries.interruption_service import TripInterruptionEvent
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.load_planning.models import LoadPlan
 from app.modules.occurrences.models import Occurrence
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.reports.service import ReportService
 
 _PDF_LABELS = {
@@ -95,7 +96,11 @@ class ManagementReportService:
 
     def summary(self, requested: ManagementFilters) -> ManagementSummary:
         filters = validate_window(requested)
-        trip_scope = select(Trip.id).join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+        trip_scope = (
+            select(Trip.id)
+            .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+            .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
+        )
         if filters.driver_id is not None:
             trip_scope = trip_scope.where(Trip.driver_id == filters.driver_id)
         if filters.truck_id is not None:

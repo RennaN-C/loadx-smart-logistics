@@ -96,6 +96,7 @@ class OperationalAgendaService:
                 )
                 .select_from(Trip)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+                .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
             )
 
         def delivery_event():
@@ -111,6 +112,7 @@ class OperationalAgendaService:
                 .select_from(Delivery)
                 .join(Trip, Trip.id == Delivery.trip_id)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+                .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
             )
 
         def loading_event(kind, timestamp):
@@ -144,6 +146,7 @@ class OperationalAgendaService:
                 .select_from(model)
                 .join(Trip, model.trip_id == Trip.id)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+                .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
             )
 
         activity = union_all(

@@ -916,6 +916,14 @@ recebe conflito. UUIDs de sessão/item são imutáveis; não há migration.
 
 ## Viagens e entregas
 
+`CONFIRMADO`: G07-A (#491), em preparação local, preserva paths/payloads e
+permissões. A organização usada nas rotas de viagens/entregas vem da sessão
+validada no backend; `organization_id` de body não integra o contrato e
+cabeçalhos/query não concedem acesso. Viagem ou entrega de outra organização
+é tratada como não encontrada. O serviço permanece restrito à organização
+legada até concluir os demais grupos e identidade contextual. Ownership de
+entregas/eventos e suas FKs completas permanece G07-B.
+
 `CONFIRMADO` (OC65): `POST /trips` e a transição efetiva para `IN_ROUTE` em
 `PATCH /trips/{id}/status` retornam HTTP `409` com código estável
 `DRIVER_OPERATION_CONFLICT` quando outra viagem `SCHEDULED` ou `IN_ROUTE`

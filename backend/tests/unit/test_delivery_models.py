@@ -64,6 +64,9 @@ def test_operational_foreign_keys_are_restrictive() -> None:
     assert {constraint.name for constraint in foreign_keys} == {
         "fk_trips__drivers",
         "fk_trips__load_plans",
+        "fk_trips__organizations",
+        "fk_trips__organization_plan",
+        "fk_trips__organization_driver",
         "fk_deliveries__orders",
         "fk_deliveries__trips",
         "fk_deliveries__load_distribution_parts",

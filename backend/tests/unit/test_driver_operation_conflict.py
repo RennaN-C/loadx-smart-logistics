@@ -87,7 +87,12 @@ def test_legacy_conflict_blocks_start_but_preserves_idempotency(
 ) -> None:
     service, manager, driver, trip, _ = create_trip(db_session, loading_finished=True)
     _, _, plan, _ = seed_operational_plan(db_session)
-    other_trip = Trip(load_plan_id=plan.id, driver_id=driver.id, status="SCHEDULED")
+    other_trip = Trip(
+        organization_id=plan.organization_id,
+        load_plan_id=plan.id,
+        driver_id=driver.id,
+        status="SCHEDULED",
+    )
     db_session.add(other_trip)
     db_session.commit()
     reference = DeliveryReferenceService(db_session)

@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -24,6 +25,19 @@ DELIVERY_STATUS_VALUES = ("PENDING", "IN_DELIVERY", "DELIVERED", "CANCELED")
 class Trip(Base):
     __tablename__ = "trips"
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_trips__organization_id"),
+        ForeignKeyConstraint(
+            ["organization_id", "load_plan_id"],
+            ["load_plans.organization_id", "load_plans.id"],
+            name="fk_trips__organization_plan",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "driver_id"],
+            ["drivers.organization_id", "drivers.id"],
+            name="fk_trips__organization_driver",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "status IN ('SCHEDULED','IN_ROUTE','INTERRUPTED','FINISHED','CANCELED')",
             name="status_allowed",
@@ -39,6 +53,9 @@ class Trip(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     load_plan_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("load_plans.id", ondelete="RESTRICT"), nullable=False, unique=True
     )

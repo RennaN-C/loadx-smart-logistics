@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.database.session import get_db
 from app.integrations.whatsapp import WhatsAppProvider, get_whatsapp_provider
 from app.modules.access_profiles.catalog import Permission
-from app.modules.auth.dependencies import require_any_permission
+from app.modules.auth.dependencies import get_current_session, require_any_permission
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.deliveries.schemas import (
     DeliveryRead,
@@ -96,11 +98,18 @@ DeliveryReader = Annotated[
 def get_trip_service(
     db: Annotated[Session, Depends(get_db)],
     provider: Annotated[WhatsAppProvider, Depends(get_whatsapp_provider)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> TripService:
-    return TripService(
-        db,
-        notification_service=OperationalNotificationService(provider),
-    )
+    try:
+        return TripService(
+            db,
+            organization_id=session.auth_session.active_organization_id,
+            notification_service=OperationalNotificationService(provider),
+        )
+    except TripAccessForbiddenError:
+        raise ApiError(
+            403, "AUTH_FORBIDDEN", "Organização operacional indisponível."
+        ) from None
 
 
 @router.get(
