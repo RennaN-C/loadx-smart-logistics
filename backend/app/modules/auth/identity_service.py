@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -63,6 +64,13 @@ class MfaCompletion:
     trusted_device: IssuedTrustedDevice | None = None
 
 
+@dataclass(frozen=True)
+class AccountSecurityState:
+    user_id: uuid.UUID
+    active: bool
+    mfa_enabled: bool
+
+
 class IdentityService:
     def __init__(
         self,
@@ -81,6 +89,20 @@ class IdentityService:
         self.users = UserService(db)
         self.sessions = AuthSessionService(db, now_provider=self.now)
         self.throttle = LoginThrottleService(db, now_provider=self.now)
+
+    def lock_account_security_state(self, user_id: uuid.UUID) -> AccountSecurityState:
+        """Public boundary for administrative provisioning; never exposes secrets.
+
+        Locks follow the account -> MFA factor order used by identity mutations.
+        The caller owns the transaction and must commit or roll it back.
+        """
+        user = self.users.lock_account(user_id)
+        factor = self.repo.find_factor(user_id, for_update=True)
+        return AccountSecurityState(
+            user_id=user.id,
+            active=user.active,
+            mfa_enabled=bool(factor and factor.enabled and factor.encrypted_secret),
+        )
 
     def required(self, user: User) -> bool:
         factor = self.repo.find_factor(user.id)

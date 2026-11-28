@@ -38,3 +38,48 @@ logísticos ainda não possuem `organization_id`; os repositórios ainda não es
 escopados e RLS não foi habilitado. Não cadastrar uma segunda organização nem
 ativar multiempresa até concluir o scoping integral de dados, APIs, jobs,
 relatórios, anexos, auditoria, notificações e Loxi.
+
+## Concessão inicial do proprietário — ADR-050 / #440
+
+`CONFIRMADO`: a implementação local de bootstrap fica em
+`platform_owner_bootstrap.py`, com regra em `platform_owner_service.py` e
+persistência em `platform_owner_repository.py`. Não é importada por router nem
+executada por startup, seed ou migration. Não há concessão automática.
+
+O comando administrativo é `python -m app.modules.organizations.platform_owner_bootstrap`,
+executado a partir de `backend`, somente em operação restrita e autorizada.
+
+| Argumento obrigatório | Finalidade |
+|---|---|
+| `--user-id` | UUID exato da identidade global existente e previamente verificada |
+| `--reason` | Motivo não vazio, até 255 caracteres; persistido no grant, sem reprodução nos logs |
+| `--operator-reference` | Referência operacional não secreta do operador responsável |
+| `--approval-reference` | Referência não secreta da aprovação externa da mudança |
+
+`CONFIRMADO`: o serviço exige usuário ativo e MFA habilitado, consultados pelo
+service público de identidade sob locks de usuário/fator. O advisory lock
+transacional global serializa inclusive o primeiro grant quando a tabela ainda
+está vazia. Tentativa concorrente é recusada; grant já existente ou estado
+histórico ambíguo também são recusados, sem sobrescrita. O banco atribui a data;
+`granted_by_user_id` fica nulo somente na concessão inicial, como previsto na ADR.
+O comando não cria membership, altera `User.role`, ativa empresa, entitlement
+ou acesso a dados logísticos. Não há opção de força ou transferência.
+
+A execução configura os logs de segurança existentes e registra tentativa,
+operador, aprovação e resultado com ID da operação; não loga motivo, senha,
+segredo MFA ou credenciais. Referências de auditoria aceitam apenas identificadores
+curtos sem espaços, e-mail ou controles. A autorização real e a verificação da
+titularidade são procedimentos externos, não comprovadas pela simples presença
+de uma referência textual.
+
+`RISCO IDENTIFICADO`: antes de executar fora dos testes, o responsável deve
+confirmar aprovação explícita, identidade alvo, configuração do banco e captura
+protegida do fluxo `loadx.security` pela operação. Persistência do grant e entrega
+ao coletor externo não são uma transação única. Em resposta incerta, consultar o
+grant e a trilha de operação antes de repetir; grant presente impede reaplicação.
+Não tratar logging padrão de desenvolvimento como retenção imutável homologada.
+
+`PENDENTE`: recuperação/transferência break-glass exige duas aprovações e trilha
+append-only própria antes de alterar grant existente; não integra o comando de
+primeiro provisionamento. A implementação local não significa proprietário real
+criado nem libera administração comercial ou segunda organização operacional.

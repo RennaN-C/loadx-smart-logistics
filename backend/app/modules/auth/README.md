@@ -291,3 +291,11 @@ O contexto ainda não é exposto como seletor/troca de empresa e não substitui
 `User.role` na autorização. O produto continua single-tenant até concluir
 organization_id, FKs compostas, filtros explícitos e testes de isolamento em
 todos os módulos.
+
+## Estado de segurança para provisionamento restrito
+
+`CONFIRMADO`: `IdentityService.lock_account_security_state(user_id)` fornece um
+snapshot de usuário ativo e MFA habilitado para o bootstrap administrativo da
+ADR-050. A ordem dos locks é usuário → fator MFA, igual às mutações de identidade;
+o chamador conclui a transação. A fronteira não expõe senha, secret ou códigos,
+não cria fator, não promove usuário e não emite sessão.
