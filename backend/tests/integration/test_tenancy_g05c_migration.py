@@ -291,6 +291,7 @@ def test_contraction_refuses_to_collapse_nonlegacy_history(session_factory):
         with (
             pytest.raises(DBAPIError, match="G05-C contract downgrade refused"),
             db.begin_nested(),
+            Operations.context(MigrationContext.configure(db.connection())),
         ):
             contract.downgrade()
         assert _primary_key(db) == ["organization_id", "user_id", "request_key"]
