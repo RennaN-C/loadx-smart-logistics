@@ -4,6 +4,7 @@ import { AuthProvider } from "../features/auth/components/AuthProvider";
 import { RequireAuth } from "../features/auth/components/RequireAuth";
 import { PasswordRecoveryPage } from "../features/auth/pages/PasswordRecoveryPage";
 import { LoginPage } from "../features/auth/pages/LoginPage";
+import { OrganizationSelectionPage } from "../features/auth/pages/OrganizationSelectionPage";
 import { AuditPage } from "../features/audit/pages/AuditPage";
 import { ContactsPage } from "../features/customers/pages/ContactsPage";
 import { DashboardPage } from "../features/dashboard/pages/DashboardPage";
@@ -32,6 +33,7 @@ export function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/select-organization" element={<OrganizationSelectionPage />} />
           <Route path="/password-recovery" element={<PasswordRecoveryPage />} />
           <Route path="/password-reset" element={<PasswordRecoveryPage reset />} />
           <Route element={<RequireAuth />}>

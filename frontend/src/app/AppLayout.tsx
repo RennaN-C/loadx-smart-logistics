@@ -115,7 +115,8 @@ function initialSidebarCollapsed() {
 }
 
 export function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, organizations = [], activeOrganizationId } = useAuth();
+  const activeOrganization = organizations.find((organization) => organization.id === activeOrganizationId);
   const location = useLocation();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -211,7 +212,7 @@ export function AppLayout() {
   })).filter((group) => group.items.length > 0);
 
   return (
-    <NotificationProvider active={Boolean(user)} key={`${user?.id}:${user?.role}:${user?.permissions?.join(",")}`}>
+    <NotificationProvider active={Boolean(user)} key={`${activeOrganizationId}:${user?.id}:${user?.role}:${user?.permissions?.join(",")}`}>
     <div className="app-shell" data-sidebar-collapsed={sidebarCollapsed} data-mobile-open={mobileOpen}>
       {/* o menu vem antes do conteúdo no DOM; sem isto, quem navega por teclado
           atravessa a lista inteira em toda troca de tela */}
@@ -345,8 +346,12 @@ export function AppLayout() {
 
       <main id="conteudo">
         <header className="app-search-header">
-          <GlobalSearch key={`${user?.id}:${user?.role}:${user?.permissions?.join(",")}`} />
+          <GlobalSearch key={`${activeOrganizationId}:${user?.id}:${user?.role}:${user?.permissions?.join(",")}`} />
           {user ? <div className="app-header-actions">
+            {activeOrganization ? (
+              organizations.length > 1 ? <Link className="app-header-organization" to="/select-organization" aria-label={`Trocar empresa. Atual: ${activeOrganization.displayName}`}>{activeOrganization.displayName}</Link>
+                : <span className="app-header-organization" aria-label={`Empresa ativa: ${activeOrganization.displayName}`}>{activeOrganization.displayName}</span>
+            ) : null}
             <NotificationBell />
             <Link className="app-header-account" to="/account" aria-label={`Abrir perfil de ${user.name}`}>
               <Avatar name={user.name} size={34} />
@@ -368,7 +373,7 @@ export function AppLayout() {
         </header>
         <Outlet />
       </main>
-      {user ? <Assistant key={`${user.id}:${user.role}:${user.permissions?.join(",")}`} /> : null}
+      {user ? <Assistant key={`${activeOrganizationId}:${user.id}:${user.role}:${user.permissions?.join(",")}`} /> : null}
     </div>
     </NotificationProvider>
   );

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../types/api";
 import {
   getCurrentUser,
+  getOrganizations,
   login as loginRequest,
   logout as logoutRequest,
 } from "../api/authApi";
@@ -13,6 +14,7 @@ import { AuthProvider } from "./AuthProvider";
 
 vi.mock("../api/authApi", () => ({
   getCurrentUser: vi.fn(),
+  getOrganizations: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
 }));
@@ -46,6 +48,8 @@ function Probe() {
 describe("AuthProvider", () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy",
+      organizations: [{ id: "legacy", displayName: "Empresa de teste", role: "ADMIN" }] });
   });
 
   afterEach(() => {
@@ -128,5 +132,25 @@ describe("AuthProvider", () => {
       expect(screen.getByTestId("status").textContent).toBe("unauthenticated");
     });
     expect(logoutRequest).toHaveBeenCalledOnce();
+  });
+
+  it("exige seleção após login com duas empresas elegíveis", async () => {
+    vi.mocked(getCurrentUser).mockRejectedValue(new ApiError("AUTH_INVALID_TOKEN", "Sessão inválida."));
+    vi.mocked(loginRequest).mockResolvedValue(USER);
+    vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy", organizations: [
+      { id: "legacy", displayName: "Empresa A", role: "ADMIN" },
+      { id: "other", displayName: "Empresa B", role: "CHECKER" },
+    ] });
+    function ChoiceProbe() {
+      const { organizationSelectionRequired, organizations, login } = useAuth();
+      return <><span data-testid="choice">{String(organizationSelectionRequired)}</span>
+        <span>{organizations?.[1]?.displayName}</span>
+        <button type="button" onClick={() => void login("ana@example.test", "senha-segura")}>Entrar</button></>;
+    }
+    render(<AuthProvider><ChoiceProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("choice")).toHaveTextContent("false"));
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    await waitFor(() => expect(screen.getByTestId("choice")).toHaveTextContent("true"));
+    expect(screen.getByText("Empresa B")).toBeInTheDocument();
   });
 });
