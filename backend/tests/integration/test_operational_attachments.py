@@ -204,6 +204,7 @@ def test_unknown_resource_and_cross_context(attachments, resource):
         base64.b64encode(b"%PDF-1.7 invalid").decode(),
         base64.b64encode(b"x" * (5242880 + 1)).decode(),
     ],
+    ids=["not-base64", "html", "pdf", "oversized"],
 )
 def test_invalid_content_rejected_before_storage(attachments, source):
     s = attachments
