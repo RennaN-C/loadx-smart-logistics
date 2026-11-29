@@ -17,7 +17,7 @@ from app.modules.access_profiles.catalog import has_permission
 from app.modules.users.models import User
 
 TTL_SECONDS = 900
-PURPOSE = b"loadx:assistant:optimization-failure:v1"
+PURPOSE = b"loadx:assistant:optimization-failure:v2:"
 Reason = Literal[
     "COLLISION",
     "TRUCK_DIMENSIONS_EXCEEDED",
@@ -50,12 +50,16 @@ class AttemptDiagnostic(BaseModel):
     reasons: dict[Reason, int]
 
 
-def _signature(payload: str) -> str:
-    key = hmac.digest(settings.secret_key.encode(), PURPOSE, "sha256")
+def _signature(payload: str, organization_id: uuid.UUID) -> str:
+    key = hmac.digest(
+        settings.secret_key.encode(), PURPOSE + organization_id.bytes, "sha256"
+    )
     return hmac.new(key, payload.encode("ascii"), hashlib.sha256).hexdigest()
 
 
-def issue_capacity_diagnostic(actor: uuid.UUID, details: list | None) -> str | None:
+def issue_capacity_diagnostic(
+    actor: uuid.UUID, details: list | None, *, organization_id: uuid.UUID
+) -> str | None:
     detail = next(
         (
             item
@@ -91,10 +95,12 @@ def issue_capacity_diagnostic(actor: uuid.UUID, details: list | None) -> str | N
     encoded = (
         base64.urlsafe_b64encode(value.model_dump_json().encode()).decode().rstrip("=")
     )
-    return encoded + "." + _signature(encoded)
+    return encoded + "." + _signature(encoded, organization_id)
 
 
-def read_capacity_diagnostic(token: str, user: User) -> AttemptDiagnostic:
+def read_capacity_diagnostic(
+    token: str, user: User, *, organization_id: uuid.UUID
+) -> AttemptDiagnostic:
     if user.role not in {"ADMIN", "LOGISTICS_MANAGER"} or not has_permission(
         user, "loadx.planning.create"
     ):
@@ -105,7 +111,7 @@ def read_capacity_diagnostic(token: str, user: User) -> AttemptDiagnostic:
         if not re.fullmatch(r"[A-Za-z0-9_-]+\.[0-9a-f]{64}", token):
             raise ValueError
         encoded, signature = token.split(".")
-        if not hmac.compare_digest(_signature(encoded), signature):
+        if not hmac.compare_digest(_signature(encoded, organization_id), signature):
             raise ValueError
         diagnostic = AttemptDiagnostic.model_validate_json(
             base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
