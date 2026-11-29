@@ -23,6 +23,10 @@ alteram plano, carregamento, viagem ou entrega.
 
 Crie somente os arquivos necessários para a ocorrência atual.
 
+`CONFIRMADO`: o resumo gerencial recebe a organização validada pela sessão.
+Todas as contagens e exportações usam somente viagens dessa organização;
+o serviço não escolhe a organização legada quando o contexto falta.
+
 
 ## OC90 — fluxo multi-caminhão
 

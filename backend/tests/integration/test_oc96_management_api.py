@@ -9,12 +9,36 @@ from io import StringIO
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.reports.management_service import (
+    ManagementFilters,
+    ManagementReportService,
+)
 from tests.integration.test_deliveries_api import (
     create_trip,
     seed_operational_scenario,
 )
+from tests.integration.test_tenancy_g06b import loading_pair
+from tests.integration.test_tenancy_g07a import trip_pair
 
 SessionFactory = Callable[[], Session]
+__all__ = ("loading_pair", "trip_pair")
+
+
+def test_management_summary_uses_explicit_organization_scope(
+    trip_pair, session_factory: SessionFactory
+) -> None:
+    _, local, foreign_trip = trip_pair
+    now = datetime.now(UTC)
+    filters = ManagementFilters(now - timedelta(days=1), now + timedelta(days=1))
+    with session_factory() as db:
+        own = ManagementReportService(db, LEGACY_ORGANIZATION_ID).summary(filters)
+        foreign = ManagementReportService(db, foreign_trip["organization"]).summary(
+            filters
+        )
+    assert own.trips_created == 1
+    assert foreign.trips_created == 1
+    assert str(local["id"]) != str(foreign_trip["trip"])
 
 
 def test_management_summary_csv_pdf_share_real_counts_and_enforce_rbac(
