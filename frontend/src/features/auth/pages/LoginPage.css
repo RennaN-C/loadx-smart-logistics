@@ -19,6 +19,11 @@
   isolation: isolate;
 }
 
+.organization-options { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
+.organization-options button { display: flex; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; min-height: 3.25rem; }
+.organization-options small { font-size: 0.8rem; font-weight: 400; }
+@media (max-width: 700px) { .organization-options button { align-items: flex-start; flex-direction: column; } }
+
 /* Scene, globe and semantic content are independent layers. */
 .login-brand {
   position: relative;

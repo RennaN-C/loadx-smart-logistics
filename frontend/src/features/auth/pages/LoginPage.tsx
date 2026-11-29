@@ -12,7 +12,7 @@ interface LocationState {
 }
 
 export function LoginPage() {
-  const { status, accountNotice } = useAuth();
+  const { status, accountNotice, organizationSelectionRequired } = useAuth();
   const location = useLocation();
 
   if (status === "loading") {
@@ -20,6 +20,7 @@ export function LoginPage() {
   }
 
   if (status === "authenticated") {
+    if (organizationSelectionRequired) return <Navigate to="/select-organization" replace />;
     const state = location.state as LocationState | null;
     const redirectTo = state?.from?.pathname ?? "/";
     return <Navigate to={redirectTo} replace />;

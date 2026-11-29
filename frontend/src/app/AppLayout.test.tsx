@@ -62,6 +62,19 @@ describe("AppLayout", () => {
     expect(screen.getByText("conteudo da rota")).toBeInTheDocument();
   });
 
+  it("mostra a empresa ativa e oferece a troca", () => {
+    signedInAs("ADMIN");
+    const auth = vi.mocked(useAuth)();
+    vi.mocked(useAuth).mockReturnValue({ ...auth,
+      organizations: [
+        { id: "a", displayName: "Empresa A", role: "ADMIN" },
+        { id: "b", displayName: "Empresa B", role: "CHECKER" },
+      ], activeOrganizationId: "a",
+    });
+    renderLayout();
+    expect(screen.getByRole("link", { name: "Trocar empresa. Atual: Empresa A" })).toHaveAttribute("href", "/select-organization");
+  });
+
   it("mostra o nome e o perfil do usuário autenticado e permite sair", () => {
     const logout = signedInAs("ADMIN");
     renderLayout();
