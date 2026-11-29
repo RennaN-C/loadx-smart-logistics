@@ -234,3 +234,5 @@ Usa exclusivamente MockOutboxTransport e adapters de falha, sem envio externo.
 Fixtures de API usam commits reais para não prender locks em savepoints do
 processo pai. Evidência incremental em
 [`docs/evidencias/qa-v12-pentest/lote-outbox-processos.md`](https://github.com/RennaN-C/loadx-smart-logistics/blob/8948cf2e649c25aab1fe7bc30076dcdf1a40744c/docs/evidencias/qa-v12-pentest/lote-outbox-processos.md).
+
+CONFIRMADO na candidata 20261129_0057: preferencias TRIPS/OCCURRENCES sao resolvidas pela organizacao ativa da sessao; SECURITY continua global e obrigatoria. Sem contexto organizacional, leitura e escrita falham explicitamente.

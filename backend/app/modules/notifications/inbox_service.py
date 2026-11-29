@@ -182,7 +182,9 @@ class InboxService:
         return f"/trips/{row['trip_id']}"
 
     def preferences(self, user: User) -> PreferencesRead:
-        current = self.repository.preferences(user.id)
+        if self.organization_id is None:
+            raise ValueError("organization context is required for preferences")
+        current = self.repository.preferences(user.id, self.organization_id)
         return PreferencesRead(
             items=[
                 PreferenceRead(
@@ -195,9 +197,13 @@ class InboxService:
         )
 
     def save_preferences(self, user: User, data: PreferencesWrite) -> PreferencesRead:
+        if self.organization_id is None:
+            raise ValueError("organization context is required for preferences")
         try:
             changed = self.repository.save_preferences(
-                user.id, sorted(data.items, key=lambda item: item.category)
+                user.id,
+                self.organization_id,
+                sorted(data.items, key=lambda item: item.category),
             )
             if changed:
                 AuditService(self.db).stage_administrative_event(

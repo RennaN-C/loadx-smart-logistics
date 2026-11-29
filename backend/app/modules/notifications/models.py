@@ -169,6 +169,7 @@ class NotificationRecipient(Base):
 class NotificationPreference(Base):
     __tablename__ = "notification_preferences"
     __table_args__ = (
+        CheckConstraint("category = 'SECURITY'", name="operational_preferences_moved"),
         CheckConstraint(
             "category IN ('TRIPS','OCCURRENCES','SECURITY')", name="category_allowed"
         ),
@@ -180,6 +181,42 @@ class NotificationPreference(Base):
         ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True
     )
     category: Mapped[str] = mapped_column(String(24), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class OrganizationNotificationPreference(Base):
+    __tablename__ = "organization_notification_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "user_id",
+            "category",
+            name="uq_organization_notification_preferences__scope_category",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_organization_notification_preferences__membership",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("category IN ('TRIPS','OCCURRENCES')", name="category_allowed"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(24), nullable=False)
     enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true"
     )

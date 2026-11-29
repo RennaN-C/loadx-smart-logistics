@@ -1188,3 +1188,5 @@ transação sem correção silenciosa ou perda de histórico.
 obrigatórias; aprovação de merge/migration remota deve prever rollout coordenado.
 G07–G11 e autorização contextual ainda precisam ser concluídos antes de permitir
 segunda organização operacional; esta migration não ativa essa capacidade.
+
+CONFIRMADO na candidata 20261129_0057: preferencias operacionais TRIPS/OCCURRENCES passam a organization_notification_preferences, com id UUID, organization_id, user_id, category, enabled e updated_at. Unicidade por organizacao, usuario e categoria; FK composta exige membership na mesma organizacao. A migracao move preferencias legadas comprovadas e bloqueia novas preferencias operacionais na tabela antiga. SECURITY permanece global e obrigatoriamente habilitada. Downgrade rejeita preferencias de outra organizacao.
