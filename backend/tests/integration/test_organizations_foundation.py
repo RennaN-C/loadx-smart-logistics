@@ -328,6 +328,7 @@ def test_organization_migration_backfills_legacy_profile_users_and_sessions(
         import_module("migrations.versions.20261126_0048_scope_loading_sessions"),
         import_module("migrations.versions.20261126_0049_scope_trips"),
         import_module("migrations.versions.20261128_0050_scope_deliveries"),
+        import_module("migrations.versions.20261128_0051_scope_delivery_trip_events"),
     ]
     now = datetime.now(UTC)
     user_id = uuid.uuid4()

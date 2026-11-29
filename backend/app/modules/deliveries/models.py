@@ -86,6 +86,12 @@ class Delivery(Base):
     __tablename__ = "deliveries"
     __table_args__ = (
         UniqueConstraint(
+            "organization_id",
+            "id",
+            "trip_id",
+            name="uq_deliveries__organization_id_trip",
+        ),
+        UniqueConstraint(
             "organization_id", "id", name="uq_deliveries__organization_id"
         ),
         ForeignKeyConstraint(

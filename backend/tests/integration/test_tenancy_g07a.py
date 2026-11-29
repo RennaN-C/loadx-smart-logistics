@@ -217,6 +217,9 @@ def test_downgrade_preserves_foreign_trips_by_refusing_collapse(
                 text("DELETE FROM deliveries WHERE id=:id"), {"id": foreign["delivery"]}
             )
             db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+            import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            ).downgrade()
             import_module(DELIVERY_MIGRATION).downgrade()
             import_module(MIGRATION).downgrade()
         assert (
@@ -249,11 +252,17 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
         )
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            ).downgrade()
             import_module(DELIVERY_MIGRATION).downgrade()
             import_module(MIGRATION).downgrade()
             assert db.execute(snapshot).all() == before
             import_module(MIGRATION).upgrade()
             import_module(DELIVERY_MIGRATION).upgrade()
+            import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            ).upgrade()
         assert db.execute(snapshot).all() == before
         assert db.execute(deliveries).all() == before_deliveries
         assert (
@@ -270,6 +279,9 @@ def test_upgrade_rejects_crossed_legacy_trip_before_schema_changes(
         driver = _foreign_driver(db, foreign["organization"])
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            ).downgrade()
             import_module(DELIVERY_MIGRATION).downgrade()
             import_module(MIGRATION).downgrade()
         identifier = uuid.uuid4()

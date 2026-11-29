@@ -50,13 +50,14 @@ def assess_cancellation(
 
 
 class TripCancellationPreflightService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID) -> None:
         self.db = db
+        self.organization_id = organization_id
 
     def assess(
         self, trip_id: uuid.UUID, *, current_user: User
     ) -> TripCancellationPreflight:
-        trips = TripService(self.db)
+        trips = TripService(self.db, organization_id=self.organization_id)
         try:
             trip = trips.get_trip(trip_id, current_user=current_user)
         except TripNotFoundError:
@@ -66,9 +67,9 @@ class TripCancellationPreflightService:
                 403, "AUTH_FORBIDDEN", "Acesso nao autorizado a viagem."
             ) from None
 
-        loading = LoadingReferenceService(self.db).get_by_load_plan_id(
-            trip.load_plan_id
-        )
+        loading = LoadingReferenceService(
+            self.db, self.organization_id
+        ).get_by_load_plan_id(trip.load_plan_id)
         blockers = assess_cancellation(
             status=trip.status,
             delivery_statuses=tuple(row.status for row in trip.deliveries),

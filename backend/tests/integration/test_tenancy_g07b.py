@@ -62,6 +62,9 @@ def test_sql_and_downgrade_reject_crossed_or_foreign_rows(trip_pair, session_fac
             db.begin_nested(),
             Operations.context(MigrationContext.configure(db.connection())),
         ):
+            import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            ).downgrade()
             import_module(MIGRATION).downgrade()
         assert (
             TripRepository(db).get_delivery(key).organization_id
@@ -82,9 +85,14 @@ def test_legacy_delivery_round_trip_preserves_rows_without_default(
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
             migration = import_module(MIGRATION)
+            events = import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            )
+            events.downgrade()
             migration.downgrade()
             assert db.execute(rows).all() == before
             migration.upgrade()
+            events.upgrade()
         assert db.execute(rows).all() == before
         column = next(
             col

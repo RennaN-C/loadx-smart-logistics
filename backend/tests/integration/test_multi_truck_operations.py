@@ -506,7 +506,11 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
         tenant_deliveries = import_module(
             "migrations.versions.20261128_0050_scope_deliveries"
         )
+        tenant_events = import_module(
+            "migrations.versions.20261128_0051_scope_delivery_trip_events"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            tenant_events.downgrade()
             tenant_deliveries.downgrade()
             tenant_trips.downgrade()
             oc94_reconcile.downgrade()
@@ -535,6 +539,7 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
             oc94_reconcile.upgrade()
             tenant_trips.upgrade()
             tenant_deliveries.upgrade()
+            tenant_events.upgrade()
         assert db.get(Delivery, delivery_id).distribution_part_id == uuid.UUID(
             s.parts[0]["id"]
         )
@@ -547,7 +552,7 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
         assert set(db.scalars(select(StatusHistory.id)).all()) == set(before)
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261128_0050"
+            == "20261128_0051"
         )
 
 
@@ -806,7 +811,11 @@ def test_upgrade_rejects_inconsistent_old_delivery_without_losing_data(multi):
         tenant_deliveries = import_module(
             "migrations.versions.20261128_0050_scope_deliveries"
         )
+        tenant_events = import_module(
+            "migrations.versions.20261128_0051_scope_delivery_trip_events"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            tenant_events.downgrade()
             tenant_deliveries.downgrade()
             tenant_trips.downgrade()
             oc94_reconcile.downgrade()

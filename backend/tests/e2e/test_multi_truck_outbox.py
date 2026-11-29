@@ -312,7 +312,11 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
         tenant_deliveries = import_module(
             "migrations.versions.20261128_0050_scope_deliveries"
         )
+        tenant_events = import_module(
+            "migrations.versions.20261128_0051_scope_delivery_trip_events"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            tenant_events.downgrade()
             tenant_deliveries.downgrade()
             tenant_trips.downgrade()
             oc94_reconcile.downgrade()
@@ -325,12 +329,13 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
             oc94_reconcile.upgrade()
             tenant_trips.upgrade()
             tenant_deliveries.upgrade()
+            tenant_events.upgrade()
         db.commit()
     assert rows(session_factory, *models) == before
     with session_factory() as db:
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261128_0050"
+            == "20261128_0051"
         )
         assert (
             db.scalar(text("SELECT to_regclass('public.outbox_events')"))

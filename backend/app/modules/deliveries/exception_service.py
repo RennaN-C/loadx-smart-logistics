@@ -12,7 +12,6 @@ from app.modules.deliveries.exception_schemas import (
     DeliveryExceptionCreate,
     DeliveryExceptionRead,
 )
-from app.modules.deliveries.models import Trip
 
 _FAILURE_CODES = frozenset(
     {"CUSTOMER_ABSENT", "REFUSED", "DAMAGED", "OPERATIONAL_FAILURE"}
@@ -28,9 +27,10 @@ from app.modules.users.models import User
 
 
 class DeliveryExceptionService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID) -> None:
         self.db = db
-        self.trips = TripService(db)
+        self.organization_id = organization_id
+        self.trips = TripService(db, organization_id=organization_id)
 
     def _authorized_delivery(
         self, delivery_id: uuid.UUID, *, current_user: User, operate: bool
@@ -54,7 +54,10 @@ class DeliveryExceptionService:
         self._authorized_delivery(delivery_id, current_user=current_user, operate=False)
         rows = self.db.scalars(
             select(DeliveryException)
-            .where(DeliveryException.delivery_id == delivery_id)
+            .where(
+                DeliveryException.organization_id == self.organization_id,
+                DeliveryException.delivery_id == delivery_id,
+            )
             .order_by(DeliveryException.created_at, DeliveryException.id)
         ).all()
         return [DeliveryExceptionRead.model_validate(row) for row in rows]
@@ -73,6 +76,7 @@ class DeliveryExceptionService:
             )
             previous = self.db.scalar(
                 select(DeliveryException).where(
+                    DeliveryException.organization_id == self.organization_id,
                     DeliveryException.delivery_id == delivery_id,
                     DeliveryException.idempotency_key == data.idempotency_key,
                 )
@@ -92,7 +96,7 @@ class DeliveryExceptionService:
                 self.db.commit()
                 return result, False
 
-            trip = self.db.get(Trip, delivery.trip_id)
+            trip = self.trips.repository.get(delivery.trip_id)
             if (
                 trip is None
                 or trip.status != "IN_ROUTE"
@@ -114,7 +118,10 @@ class DeliveryExceptionService:
 
             last = self.db.scalar(
                 select(DeliveryException)
-                .where(DeliveryException.delivery_id == delivery_id)
+                .where(
+                    DeliveryException.organization_id == self.organization_id,
+                    DeliveryException.delivery_id == delivery_id,
+                )
                 .order_by(
                     DeliveryException.created_at.desc(),
                     DeliveryException.id.desc(),
@@ -154,6 +161,7 @@ class DeliveryExceptionService:
                     )
 
             event = DeliveryException(
+                organization_id=self.organization_id,
                 delivery_id=delivery.id,
                 trip_id=delivery.trip_id,
                 code=data.code,

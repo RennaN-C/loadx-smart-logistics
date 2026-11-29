@@ -7,7 +7,16 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import DateTime, ForeignKey, Text, UniqueConstraint, Uuid, func, select
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+    select,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -32,11 +41,29 @@ from app.modules.users.models import User
 class TripCancellation(Base):
     __tablename__ = "trip_cancellations"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "trip_id"],
+            ["trips.organization_id", "trips.id"],
+            name="fk_trip_cancellations__organization_trip",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "actor_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_trip_cancellations__organization_actor",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("trip_id", name="uq_trip_cancellations__trip"),
-        UniqueConstraint("idempotency_key", name="uq_trip_cancellations__request"),
+        UniqueConstraint(
+            "organization_id", "idempotency_key", name="uq_trip_cancellations__request"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     trip_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("trips.id", ondelete="RESTRICT"), nullable=False
     )
@@ -77,9 +104,10 @@ class TripCancellationRead(BaseModel):
 
 
 class TripCancellationService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID) -> None:
         self.db = db
-        self.trips = TripService(db)
+        self.organization_id = organization_id
+        self.trips = TripService(db, organization_id=organization_id)
         self.history = StatusHistoryService(db)
 
     def cancel(
@@ -125,7 +153,10 @@ class TripCancellationService:
 
         deliveries = tuple(self.trips.repository.list_deliveries_for_update(trip.id))
         existing = self.db.scalar(
-            select(TripCancellation).where(TripCancellation.trip_id == trip.id)
+            select(TripCancellation).where(
+                TripCancellation.organization_id == self.organization_id,
+                TripCancellation.trip_id == trip.id,
+            )
         )
         if existing is not None:
             if (
@@ -140,7 +171,9 @@ class TripCancellationService:
                 )
             return self._result(existing, status=trip.status)
 
-        plan = LoadPlanRepository(self.db).get_for_update(trip.load_plan_id)
+        plan = LoadPlanRepository(self.db, self.organization_id).get_for_update(
+            trip.load_plan_id
+        )
         if plan is None or plan.status != "APPROVED":
             raise ApiError(
                 409,
@@ -148,7 +181,9 @@ class TripCancellationService:
                 "Plano original nao esta aprovado.",
             )
         # A loading session is a physical claim, even in status PENDING.
-        loading = LoadingReferenceService(self.db).get_by_load_plan_id(plan.id)
+        loading = LoadingReferenceService(
+            self.db, self.organization_id
+        ).get_by_load_plan_id(plan.id)
         part_ids = {row.distribution_part_id for row in deliveries}
         if len(part_ids) > 1:
             raise ApiError(
@@ -180,14 +215,17 @@ class TripCancellationService:
         part = None
         if is_multi:
             part_id = next(iter(part_ids))
-            part = LoadDistributionRepository(self.db).plan_part(plan.id)
+            distribution_repository = LoadDistributionRepository(
+                self.db, self.organization_id
+            )
+            part = distribution_repository.plan_part(plan.id)
             if part is None or part.id != part_id or part.load_plan_id != plan.id:
                 raise ApiError(
                     409,
                     "TRIP_CANCELLATION_PART_CHANGED",
                     "Parte de distribuicao foi substituida.",
                 )
-            distribution = LoadDistributionRepository(self.db).get(
+            distribution = distribution_repository.get(
                 part.distribution_id, for_update=True
             )
             if (
@@ -265,6 +303,7 @@ class TripCancellationService:
                 other = self.db.scalar(
                     select(Delivery.id)
                     .where(
+                        Delivery.organization_id == self.organization_id,
                         Delivery.order_id == order.id,
                         Delivery.trip_id != trip.id,
                         Delivery.status != "CANCELED",
@@ -281,6 +320,7 @@ class TripCancellationService:
                 self._history("ORDER", order.id, "PLANNED", "READY", current_user.id)
 
         row = TripCancellation(
+            organization_id=self.organization_id,
             trip_id=trip.id,
             actor_id=current_user.id,
             idempotency_key=payload.idempotency_key,

@@ -548,6 +548,13 @@ referenciadas. A migration confere a origem legada e a compatibilidade da parte
 com o plano antes do backfill. A FK simples e os triggers de integridade física
 continuam protegendo o histórico e os pedidos já operados.
 
+`CONFIRMADO` na candidata `20261128_0051`: `delivery_exceptions`,
+`trip_interruption_events` e `trip_cancellations` persistem `organization_id`.
+As três tabelas referenciam por FK composta a viagem e a membership do ator.
+Uma exceção também referencia a entrega exata da mesma viagem e organização.
+A idempotência usa organização e chave, com a entrega também compondo a chave
+de exceção. O cancelamento continua único por viagem.
+
 - `id`: UUID, PK.
 - `trip_id`: UUID, FK para `trips.id`, obrigatório.
 - `order_id`: UUID, FK para `orders.id`, obrigatório.

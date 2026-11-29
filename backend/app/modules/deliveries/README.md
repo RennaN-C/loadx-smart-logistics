@@ -44,6 +44,13 @@ A atribuição do contexto das entregas faz parte da transação da viagem.
 novas entregas. O procedimento de integração precisa retirar esses escritores
 ou validar uma ponte antes do rollout. O downgrade recusa registros não legados.
 
+`CONFIRMADO` na candidata `20261128_0051`: exceções, interrupções e cancelamentos
+guardam a organização da sessão e só aceitam pais e atores da organização.
+Interrupções e cancelamentos de organizações diferentes podem repetir uma chave
+sem compartilhar histórico. Replays e conflitos dentro da mesma organização
+continuam usando as verificações existentes. A exceção exige a entrega da
+mesma viagem. O downgrade recusa histórico de outras organizações.
+
 `RISCO IDENTIFICADO`: após a remoção do default temporário, processos antigos
 que gravem viagens sem organização falham fechado. Antes de um rollout, validar
 a substituição desses processos e a janela de compatibilidade; aprovação desta

@@ -74,6 +74,10 @@ def test_legacy_distribution_survives_migration_round_trip(distribution_scenario
             tenant_deliveries = import_module(
                 "migrations.versions.20261128_0050_scope_deliveries"
             )
+            tenant_events = import_module(
+                "migrations.versions.20261128_0051_scope_delivery_trip_events"
+            )
+            tenant_events.downgrade()
             tenant_deliveries.downgrade()
             loading_migration.downgrade()
             migration.downgrade()
@@ -87,6 +91,7 @@ def test_legacy_distribution_survives_migration_round_trip(distribution_scenario
             migration.upgrade()
             loading_migration.upgrade()
             tenant_deliveries.upgrade()
+            tenant_events.upgrade()
         restored = LoadDistributionRepository(db).get(identifier)
         assert {str(part.id) for part in restored.parts} == {
             part["id"] for part in created["parts"]
