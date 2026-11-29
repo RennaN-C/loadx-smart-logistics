@@ -98,35 +98,53 @@ class AuthSessionService:
             trusted_device = self._validate_login_factor(user, trusted_device_token)
 
         now = self.now_provider()
-        token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
-        auth_session = self.repository.add(
-            AuthSession(
-                user_id=user_id,
-                active_organization_id=organization_context.organization_id,
-                token_hash=self.hash_token(token),
-                created_at=now,
-                last_seen_at=now,
-                idle_expires_at=now + SESSION_IDLE_TIMEOUT,
-                absolute_expires_at=now + SESSION_ABSOLUTE_TIMEOUT,
-            )
+        issued = self._stage_session(
+            user_id,
+            organization_context.organization_id,
+            now,
+            now + SESSION_ABSOLUTE_TIMEOUT,
         )
-        self.db.commit()
-        self.db.refresh(auth_session)
-        emit_security_event(
-            SecurityEvent.SESSION_CREATED,
-            session_id=str(auth_session.id),
-            user_id=str(user_id),
-        )
+        self._commit_issued_session(issued)
         if trusted_device is not None:
             emit_security_event(
                 SecurityEvent.TRUSTED_DEVICE_USED,
                 user_id=str(user_id),
                 device_id=str(trusted_device.id),
             )
+        return issued
+
+    def _stage_session(
+        self,
+        user_id: uuid.UUID,
+        organization_id: uuid.UUID,
+        now: datetime,
+        absolute_expires_at: datetime,
+    ) -> IssuedAuthSession:
+        token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+        auth_session = self.repository.add(
+            AuthSession(
+                user_id=user_id,
+                active_organization_id=organization_id,
+                token_hash=self.hash_token(token),
+                created_at=now,
+                last_seen_at=now,
+                idle_expires_at=min(now + SESSION_IDLE_TIMEOUT, absolute_expires_at),
+                absolute_expires_at=absolute_expires_at,
+            )
+        )
         return IssuedAuthSession(
             token=token,
             csrf_token=self.csrf_token_for(token),
             auth_session=auth_session,
+        )
+
+    def _commit_issued_session(self, issued: IssuedAuthSession) -> None:
+        self.db.commit()
+        self.db.refresh(issued.auth_session)
+        emit_security_event(
+            SecurityEvent.SESSION_CREATED,
+            session_id=str(issued.auth_session.id),
+            user_id=str(issued.auth_session.user_id),
         )
 
     def _validate_login_factor(
@@ -144,13 +162,15 @@ class AuthSessionService:
             raise AuthTrustedDeviceRequiredError
         return device
 
-    def resolve_session(self, token: str) -> ResolvedAuthSession:
-        now = self.now_provider()
+    def _lock_valid_session(
+        self, token: str
+    ) -> tuple[AuthSession, User, ResolvedOrganizationContext, datetime]:
         result = self.repository.get_with_user_for_update(self.hash_token(token))
         if result is None:
             raise AuthSessionInvalidError
 
         auth_session, user = result
+        now = self.now_provider()
         if auth_session.revoked_at is not None or self._is_expired(auth_session, now):
             if auth_session.revoked_at is None:
                 self.repository.revoke(auth_session, now)
@@ -180,6 +200,10 @@ class AuthSessionService:
             )
             raise AuthSessionInvalidError
 
+        return auth_session, user, organization_context, now
+
+    def resolve_session(self, token: str) -> ResolvedAuthSession:
+        auth_session, user, organization_context, now = self._lock_valid_session(token)
         auth_session.last_seen_at = now
         auth_session.idle_expires_at = min(
             now + SESSION_IDLE_TIMEOUT,
@@ -195,6 +219,46 @@ class AuthSessionService:
             user=user,
             organization_context=organization_context,
         )
+
+    def replace_organization_context(
+        self, token: str, csrf_token: str, organization_id: uuid.UUID
+    ) -> IssuedAuthSession:
+        """Replace the caller's session atomically within the enabled organizations."""
+        if not self.validate_csrf_token(token, csrf_token):
+            raise AuthSessionInvalidError
+
+        previous, user, current, now = self._lock_valid_session(token)
+        # Reuse the freshly validated context for the same organization. A different
+        # target must go through the server's enabled-organization policy.
+        target = (
+            current
+            if organization_id == current.organization_id
+            else self.organization_contexts.resolve(user.id, organization_id)
+        )
+        if target is None or not target.matches_legacy_authorization(user):
+            self.db.rollback()
+            raise AuthSessionInvalidError
+
+        previous_id = previous.id
+        user_id = user.id
+        try:
+            self.repository.revoke(previous, now)
+            issued = self._stage_session(
+                user_id,
+                target.organization_id,
+                now,
+                self._as_utc(previous.absolute_expires_at),
+            )
+            self._commit_issued_session(issued)
+        except Exception:
+            self.db.rollback()
+            raise
+        emit_security_event(
+            SecurityEvent.SESSION_REVOKED,
+            session_id=str(previous_id),
+            user_id=str(user_id),
+        )
+        return issued
 
     def revoke_session(self, token: str) -> None:
         auth_session = self.repository.get_for_update(self.hash_token(token))
@@ -249,7 +313,9 @@ class AuthSessionService:
         TrustedDeviceRepository(self.db).revoke(user_id, self.now_provider())
 
     def validate_csrf_token(self, token: str, csrf_token: str) -> bool:
-        return hmac.compare_digest(self.csrf_token_for(token), csrf_token)
+        return csrf_token.isascii() and hmac.compare_digest(
+            self.csrf_token_for(token), csrf_token
+        )
 
     @staticmethod
     def hash_token(token: str) -> str:

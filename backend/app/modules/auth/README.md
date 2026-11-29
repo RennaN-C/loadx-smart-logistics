@@ -307,3 +307,15 @@ revoga a sessão apresentada. A dependência HTTP escolhe a resolução de perfi
 personalizado pelo papel da membership, relê o perfil sob os locks existentes
 e valida a identidade devolvida antes de entregar o ator à rota. Os DTOs,
 cookies e requisitos de MFA seguem o contrato vigente.
+
+`CONFIRMADO` (#441): `AuthSessionService.replace_organization_context` é a
+operação interna para substituir a sessão. Exige o token e o CSRF atuais, relê
+o estado do usuário e da membership, e grava a revogação anterior junto à nova
+emissão. A substituição gera outro token/CSRF, conserva o vencimento absoluto
+original e afeta somente a sessão apresentada. Duas chamadas concorrentes para
+o mesmo token anterior admitem uma única substituição.
+
+O resolver permite apenas a empresa legada nesta etapa. Um destino desconhecido
+ou não habilitado é recusado e a sessão anterior continua válida. O seletor,
+o contrato HTTP e a limpeza de cache da troca aguardam o gate de isolamento
+da ADR-049.
