@@ -45,6 +45,7 @@ from app.modules.assistant.schemas import (
     ToolArguments,
     ToolCall,
 )
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.reports.assistant_service import (
     TOOL_PERMISSIONS,
     AssistantMetricsService,
@@ -365,11 +366,17 @@ def tool_definitions(user: User) -> list[dict]:
 
 class AssistantService:
     def __init__(
-        self, db: Session, config: Settings, provider: ChatProvider | None = None
+        self,
+        db: Session,
+        config: Settings,
+        provider: ChatProvider | None = None,
+        *,
+        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
     ) -> None:
         self.db = db
         self.config = config
         self.provider = provider or GroqProvider(config)
+        self.organization_id = organization_id
 
     def chat(self, user: User, data: ChatRequest) -> ChatResponse:
         if not user.active or user.role not in {
@@ -405,7 +412,9 @@ class AssistantService:
         ):
             # Re-read through the existing permission-aware service; an
             # arbitrary plan_id from the client cannot become a navigation.
-            allowed_facts, allowed_links = planning_context(self.db, user, data)
+            allowed_facts, allowed_links = planning_context(
+                self.db, user, data, self.organization_id
+            )
             if allowed_facts and allowed_links:
                 casual = casual.model_copy(
                     update={
@@ -528,7 +537,7 @@ class AssistantService:
                     return concise
                 return self._narrate_verified(data, concise)
             return planned
-        facts, links = planning_context(self.db, user, data)
+        facts, links = planning_context(self.db, user, data, self.organization_id)
         if facts:
             emit_security_event(
                 SecurityEvent.ASSISTANT_READ_QUERY,
