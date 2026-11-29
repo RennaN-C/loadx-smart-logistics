@@ -258,7 +258,11 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
         oc94_reconcile = import_module(
             "migrations.versions.20261021_0034_operated_distribution_reconciliation"
         )
+        tenant_deliveries = import_module(
+            "migrations.versions.20261128_0050_scope_deliveries"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            tenant_deliveries.downgrade()
             oc94_reconcile.downgrade()
             oc94_pause.downgrade()
             oc94.downgrade()
@@ -286,6 +290,7 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             oc94.upgrade()
             oc94_pause.upgrade()
             oc94_reconcile.upgrade()
+            tenant_deliveries.upgrade()
         assert (
             db.scalar(
                 text(

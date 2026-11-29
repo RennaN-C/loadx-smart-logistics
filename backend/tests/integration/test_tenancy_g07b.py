@@ -32,12 +32,12 @@ def test_delivery_list_scopes_totals_and_known_ids(client, trip_pair, session_fa
             **scenario.manager_headers,
             "X-Organization-ID": str(foreign["organization"]),
         },
-        params={"status": "PENDING", "page_size": 1},
+        params={"status": "PENDING", "page_size": 1, "sort_order": "asc"},
     )
     assert response.status_code == 200, response.text
     assert response.json()["total"] == len(local["deliveries"])
     assert [item["id"] for item in response.json()["items"]] == [
-        local["deliveries"][0]["id"]
+        min(delivery["id"] for delivery in local["deliveries"])
     ]
 
 
