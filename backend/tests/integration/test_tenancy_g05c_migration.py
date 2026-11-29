@@ -39,10 +39,6 @@ def _run(db, operation):
 
 def _drop_g06(db):
     if "organization_id" in {
-        column["name"] for column in inspect(db.connection()).get_columns("deliveries")
-    }:
-        import_module("migrations.versions.20261128_0050_scope_deliveries").downgrade()
-    if "organization_id" in {
         column["name"]
         for column in inspect(db.connection()).get_columns("trip_interruption_events")
     }:
