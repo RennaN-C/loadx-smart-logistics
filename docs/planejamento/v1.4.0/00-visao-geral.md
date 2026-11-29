@@ -479,8 +479,8 @@ da missão, sem indicar que todas as frentes estejam executando simultaneamente.
 | Fundação e G01–G05-B | `CONFIRMADO`: integrados na base auditada | PRs #449, #463, #471, #467, #470, #479, #475, #478 e #481; migrations até `20261115_0044` | Preservar comportamento e repetir regressões nas próximas etapas; não confundir isolamento parcial com liberação multiempresa | Gates de cada nova PR | P0 | A — backend/dados |
 | G05-C: idempotência do otimizador | **EM ANDAMENTO**, expansão e contração implementadas em branches separadas | `backend/app/modules/load_planning/optimization_repository.py`, `distribution_models.py`; Issues #485 e #476 | Validar os SHAs de entrega e o backup do Neon, retirar todas as instâncias antigas antes da contração | G05-B; FK composta da distribuição após G06 | P0 | A — backend/dados, coordenador |
 | G06: distribuições e carregamentos | **EM ANDAMENTO**, G06-A/B preservados em branches remotas | `load_planning/distribution_models.py`, `distribution_repository.py`; `loading/models.py`, `repository.py` | Ownership das seis tabelas, backfill, FKs compostas, filtros e validação de volumes/partes no mesmo tenant | G05-C; cadastros, pedidos e planos isolados | P0 | A — backend/dados |
-| G07: viagens, entregas e cancelamentos | **PENDENTE** de isolamento; transições operacionais existentes | `deliveries/models.py`, `repository.py`, `interruption_service.py`, `cancellation_service.py` | Organização nas consultas, relações e idempotência; preservar transações e histórico de cancelamento/interrupção | G06 | P0 | A — backend/dados; B — segurança |
-| G08: histórico, ocorrências e evidências | **PENDENTE** de isolamento | `status_history/models.py`, `repository.py`; `occurrences/models.py` | Validar referências polimórficas, autoria, evidências, storage e downloads por organização | G07 | P0 | A — backend/dados; B — segurança |
+| G07: viagens, entregas e cancelamentos | **EM ANDAMENTO**, G07-A publicado com isolamento de viagens | `deliveries/models.py`, `repository.py`, `interruption_service.py`, `cancellation_service.py` | Organização nas relações e idempotência das entregas; preservar transações e histórico de cancelamento/interrupção | G06 | P0 | A — backend/dados; B — segurança |
+| G08: histórico, ocorrências e evidências | **EM ANDAMENTO**, recorte de leituras de ocorrências | `status_history/models.py`, `repository.py`; `occurrences/models.py` | Validar referências polimórficas, autoria, evidências, storage e downloads por organização | G07 | P0 | A — backend/dados; B — segurança |
 | G09: anexos e auditoria | **EM ANDAMENTO**, verificador offline em revisão | `attachments/models.py`; `status_history/models.py` (`audit_events`) | FKs e downloads contextuais; separar auditoria PLATFORM/ORGANIZATION e preservar origem no backfill aprovado | G07–G08; matriz de ownership | P0 | A — backend/dados; G — qualidade |
 | G10: notificações, preferências e outbox | **EM ANDAMENTO**, API administrativa limitada ao contexto legado | `notifications/models.py`, `outbox_models.py` | Preferências SECURITY globais e operacionais por membership; tenant em destinatários, deduplicação, workers e retries | G07–G09 | P0 | A — backend/dados; G — qualidade |
 | G11: comandos externos e importações | **EM ANDAMENTO**, fronteiras de sessão e integração implementadas | `external_commands/models.py`; `registration_imports/models.py` | Chaves por organização, contexto nos processamentos e validação de cada cadastro importado | Cadastros isolados; G10 | P0 | A — backend/dados; G — qualidade |
@@ -501,12 +501,16 @@ e SonarCloud aprovados em `e1d16b0a`. A prova de coexistência em PostgreSQL 16
 reproduziu a falha da gravação legada após `0045` e a independência dos locks
 v1/v2 da revisão original. A [expansão `40601d07`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g05c-expand)
 passou em 31 testes, incluindo quatro cenários HTTP com duas versões e o mesmo
-PostgreSQL 16. A [contração `921d66ba`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g05c-contract)
+PostgreSQL 16. A [contração `921d66ba`](https://github.com/RennaN-C/loadx-smart-logistics/commit/921d66ba7b5c2b7639b7eca77702baec4da2014c)
 passou em 46 testes, incluindo coexistência com a expansão, recuperação e rollback
 que recusa histórico não legado. `alembic check` passou nos dois heads. O [procedimento de
 transição](04-transicao-g05c.md) cobre a ponte expand/contract, a alternativa de
 janela controlada e a recuperação. A evidência do backup do projeto Neon e a
-autorização final continuam pendentes.
+autorização final continuam pendentes. As branches avançaram para `4baa52de`
+(expansão) e `95ce86cf` (contração) com uma alteração de formatação nos testes
+históricos. Ruff e `ruff format --check` passaram nos dois heads.
+Uma rodada adicional em cada head aprovou os 48 testes de fundação
+organizacional e recuperação da otimização.
 
 `CONFIRMADO`: G06-A ([#487](https://github.com/RennaN-C/loadx-smart-logistics/issues/487))
 está na [branch remota](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g06a-distributions)
@@ -524,6 +528,18 @@ e [G06-B `9ef1f9f2`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat
 descendem de `921d66ba` com revisões `20261126_0047` e `20261126_0048`.
 Passaram 95 testes em G06-A e 241 na suíte ampliada de G06-B. Os SHAs originais
 continuam disponíveis para comparação.
+
+`CONFIRMADO`: [G07-A `cefcac3a`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g07a-trips)
+aplica `20261126_0049` sobre G06-B para persistir a organização das viagens e
+filtrar leituras relacionadas. Passaram 1.765 testes unitários Linux e 54 de
+integração PostgreSQL 16 na pilha adaptada. O isolamento persistente de
+entregas, cancelamentos e interrupções é a fatia seguinte.
+
+`CONFIRMADO`: [G08-A `0f7d6086`](https://github.com/RennaN-C/loadx-smart-logistics/tree/feat/tenancy-g08a-occurrence-reads)
+filtra consultas por UUID, listagens, totais e referências de ocorrências pela
+organização da viagem. Na pilha adaptada, passaram 10 testes PostgreSQL 16 e
+37 unitários direcionados, além de Ruff. O recorte usa o schema de G07-A. A persistência de
+ownership em ocorrências, histórico e evidências continua nas próximas fatias.
 O verificador offline de G09 ([#489](https://github.com/RennaN-C/loadx-smart-logistics/issues/489))
 está em revisão na [PR #490](https://github.com/RennaN-C/loadx-smart-logistics/pull/490).
 Seu SHA `0c4733db` traz a fixture de vigência relativa. 47 testes de autenticação
