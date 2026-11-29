@@ -33,6 +33,7 @@ from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrd
 from app.modules.load_planning.reference_service import LoadPlanReferenceService
 from app.modules.loading.models import LoadingSession, LoadingSessionItem
 from app.modules.orders.models import Order, OrderItem
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.service import StatusHistoryService
@@ -632,7 +633,9 @@ def test_roles_cannot_create_or_approve_distribution(distribution_scenario, role
 def test_admin_can_create_and_approve_distribution(distribution_scenario):
     s = distribution_scenario
     with s.factory() as db:
-        db.get(User, s.user.id).role = "ADMIN"
+        user = db.get(User, s.user.id)
+        user.role = "ADMIN"
+        OrganizationMembershipRepository(db).sync_legacy_membership(user)
         db.commit()
     try:
         response = s.post(data=s.payload())
@@ -642,7 +645,9 @@ def test_admin_can_create_and_approve_distribution(distribution_scenario):
         assert approved.json()["status"] == "APPROVED"
     finally:
         with s.factory() as db:
-            db.get(User, s.user.id).role = "LOGISTICS_MANAGER"
+            user = db.get(User, s.user.id)
+            user.role = "LOGISTICS_MANAGER"
+            OrganizationMembershipRepository(db).sync_legacy_membership(user)
             db.commit()
 
 
@@ -983,7 +988,9 @@ def test_oc88_optimize_allows_admin(
     s = distribution_scenario
 
     with s.factory() as db:
-        db.get(User, s.user.id).role = "ADMIN"
+        user = db.get(User, s.user.id)
+        user.role = "ADMIN"
+        OrganizationMembershipRepository(db).sync_legacy_membership(user)
         db.commit()
 
     try:
@@ -994,7 +1001,9 @@ def test_oc88_optimize_allows_admin(
         assert response.json()["truck_count"] == 1
     finally:
         with s.factory() as db:
-            db.get(User, s.user.id).role = "LOGISTICS_MANAGER"
+            user = db.get(User, s.user.id)
+            user.role = "LOGISTICS_MANAGER"
+            OrganizationMembershipRepository(db).sync_legacy_membership(user)
             db.commit()
 
 
@@ -1127,7 +1136,9 @@ def test_loxi_explains_actual_distribution_parts_and_blocks_unapproved_checker(
     for part in result["parts"]:
         assert part["truck"]["plate"] in response.json()["answer"]
     with s.factory() as db:
-        db.get(User, s.user.id).role = "CHECKER"
+        user = db.get(User, s.user.id)
+        user.role = "CHECKER"
+        OrganizationMembershipRepository(db).sync_legacy_membership(user)
         db.commit()
     try:
         denied = s.client.post(
@@ -1136,5 +1147,7 @@ def test_loxi_explains_actual_distribution_parts_and_blocks_unapproved_checker(
         assert denied.status_code == 403
     finally:
         with s.factory() as db:
-            db.get(User, s.user.id).role = "LOGISTICS_MANAGER"
+            user = db.get(User, s.user.id)
+            user.role = "LOGISTICS_MANAGER"
+            OrganizationMembershipRepository(db).sync_legacy_membership(user)
             db.commit()
