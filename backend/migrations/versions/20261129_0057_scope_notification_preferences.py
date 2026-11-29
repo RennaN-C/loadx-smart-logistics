@@ -92,7 +92,9 @@ def downgrade() -> None:
     """)
     )
     op.drop_constraint(
-        "operational_preferences_moved", "notification_preferences", type_="check"
+        "ck_notification_preferences__operational_preferences_moved",
+        "notification_preferences",
+        type_="check",
     )
     op.execute("""
         INSERT INTO notification_preferences (user_id, category, enabled, updated_at)
