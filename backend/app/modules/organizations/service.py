@@ -11,6 +11,13 @@ from app.modules.users.models import User
 
 
 @dataclass(frozen=True)
+class AvailableOrganization:
+    id: uuid.UUID
+    display_name: str
+    role: str
+
+
+@dataclass(frozen=True)
 class ResolvedOrganizationContext:
     organization_id: uuid.UUID
     membership_id: uuid.UUID
@@ -39,6 +46,12 @@ class OrganizationContextService:
 
     def __init__(self, db: Session) -> None:
         self.repository = OrganizationMembershipRepository(db)
+
+    def list_available(self, user_id: uuid.UUID) -> list[AvailableOrganization]:
+        return [
+            AvailableOrganization(*row)
+            for row in self.repository.list_available_organizations(user_id)
+        ]
 
     def resolve(
         self, user_id: uuid.UUID, organization_id: uuid.UUID | None

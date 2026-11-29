@@ -409,3 +409,86 @@ def test_concurrent_replacements_of_same_session_commit_once(committed_session_f
         assert sum(row.revoked_at is None for row in rows) == 1
         issued = next(token for token in tokens if token is not None)
         assert AuthSessionService(db).resolve_session(issued).user.id == user_id
+
+
+def test_organization_options_expose_only_eligible_membership(client, session_factory):
+    with session_factory() as db:
+        user, _ = _actor(db)
+        other = _other_membership(db, user.id)
+        prior = AuthSessionService(db).create_session(user.id)
+        legal = db.get(Organization, LEGACY_ORGANIZATION_ID)
+        headers = {
+            "Cookie": f"{settings.session_cookie_name}={prior.token}",
+            "X-Company-ID": str(other.organization_id),
+        }
+
+        response = client.get("/api/v1/auth/organizations", headers=headers)
+
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["X-CSRF-Token"] == prior.csrf_token
+        assert response.json() == {
+            "active_organization_id": str(LEGACY_ORGANIZATION_ID),
+            "organizations": [
+                {
+                    "id": str(LEGACY_ORGANIZATION_ID),
+                    "display_name": legal.display_name,
+                    "role": "CHECKER",
+                },
+            ],
+        }
+
+
+def test_http_switch_rotates_cookie_and_keeps_existing_contract(
+    client, session_factory
+):
+    with session_factory() as db:
+        user, _ = _actor(db)
+        prior = AuthSessionService(db).create_session(user.id)
+        headers = {"Cookie": f"{settings.session_cookie_name}={prior.token}"}
+        body = {"organization_id": str(LEGACY_ORGANIZATION_ID)}
+        url = "/api/v1/auth/organizations/switch"
+
+        no_csrf = client.post(url, json=body, headers=headers)
+        assert no_csrf.status_code == 403
+        assert no_csrf.json()["code"] == "AUTH_CSRF_INVALID"
+        headers["X-CSRF-Token"] = prior.csrf_token
+        response = client.post(url, json=body, headers=headers)
+
+        assert response.status_code == 200, response.text
+        new_token = response.cookies[settings.session_cookie_name]
+        assert response.json()["active_organization_id"] == body["organization_id"]
+        assert "httponly" in response.headers["Set-Cookie"].lower()
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["X-CSRF-Token"] != prior.csrf_token
+        assert new_token != prior.token
+        assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+        assert client.get("/api/v1/auth/me").status_code == 200
+
+
+@pytest.mark.parametrize("has_membership", [True, False])
+def test_http_switch_refuses_unavailable_target_without_new_cookie(
+    client, session_factory, has_membership
+):
+    with session_factory() as db:
+        user, _ = _actor(db)
+        target = (
+            _other_membership(db, user.id).organization_id
+            if has_membership
+            else uuid.uuid4()
+        )
+        prior = AuthSessionService(db).create_session(user.id)
+        headers = {
+            "Cookie": f"{settings.session_cookie_name}={prior.token}",
+            "X-CSRF-Token": prior.csrf_token,
+        }
+        response = client.post(
+            "/api/v1/auth/organizations/switch",
+            json={"organization_id": str(target)},
+            headers=headers,
+        )
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "AUTH_ORGANIZATION_UNAVAILABLE"
+        assert "Set-Cookie" not in response.headers
+        assert client.get("/api/v1/auth/me", headers=headers).status_code == 200

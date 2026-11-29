@@ -14,7 +14,11 @@ from app.core.security_events import SecurityEvent, emit_security_event
 from app.modules.auth.identity_repository import IdentityRepository
 from app.modules.auth.models import AuthSession, AuthTrustedDevice
 from app.modules.auth.repository import AuthSessionRepository
-from app.modules.auth.schemas import MFA_REQUIRED_ROLES
+from app.modules.auth.schemas import (
+    MFA_REQUIRED_ROLES,
+    OrganizationOptionRead,
+    OrganizationSessionRead,
+)
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.organizations.service import (
     OrganizationContextService,
@@ -36,6 +40,10 @@ class AuthTrustedDeviceRequiredError(AuthSessionInvalidError):
 
 
 class AuthSessionInactiveUserError(Exception):
+    pass
+
+
+class AuthOrganizationUnavailableError(AuthSessionInvalidError):
     pass
 
 
@@ -237,7 +245,7 @@ class AuthSessionService:
         )
         if target is None or not target.matches_legacy_authorization(user):
             self.db.rollback()
-            raise AuthSessionInvalidError
+            raise AuthOrganizationUnavailableError
 
         previous_id = previous.id
         user_id = user.id
@@ -259,6 +267,38 @@ class AuthSessionService:
             user_id=str(user_id),
         )
         return issued
+
+    def list_organizations(
+        self, current: ResolvedAuthSession
+    ) -> OrganizationSessionRead:
+        return self._organization_options(
+            current.organization_context.user_id,
+            current.organization_context.organization_id,
+        )
+
+    def switch_organization(
+        self, current: ResolvedAuthSession, organization_id: uuid.UUID
+    ) -> tuple[IssuedAuthSession, OrganizationSessionRead]:
+        options = self._organization_options(
+            current.organization_context.user_id, organization_id
+        )
+        issued = self.replace_organization_context(
+            current.token, current.csrf_token, organization_id
+        )
+        return issued, options
+
+    def _organization_options(
+        self, user_id: uuid.UUID, organization_id: uuid.UUID
+    ) -> OrganizationSessionRead:
+        available = self.organization_contexts.list_available(user_id)
+        if not any(item.id == organization_id for item in available):
+            raise AuthOrganizationUnavailableError
+        return OrganizationSessionRead(
+            active_organization_id=organization_id,
+            organizations=[
+                OrganizationOptionRead.model_validate(item) for item in available
+            ],
+        )
 
     def revoke_session(self, token: str) -> None:
         auth_session = self.repository.get_for_update(self.hash_token(token))

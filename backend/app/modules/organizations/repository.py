@@ -1,6 +1,7 @@
 import uuid
+from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.modules.organizations.models import (
@@ -66,19 +67,38 @@ class OrganizationMembershipRepository:
     ) -> OrganizationMembership | None:
         """Read fresh membership data within the enabled legacy boundary."""
         return self.db.scalar(
+            self._available_memberships(user_id)
+            .where(OrganizationMembership.organization_id == organization_id)
+            .execution_options(populate_existing=True)
+        )
+
+    def list_available_organizations(
+        self, user_id: uuid.UUID
+    ) -> Sequence[tuple[uuid.UUID, str, str]]:
+        statement = (
+            self._available_memberships(user_id)
+            .with_only_columns(
+                Organization.id, Organization.display_name, OrganizationMembership.role
+            )
+            .order_by(Organization.display_name, Organization.id)
+        )
+        return self.db.execute(statement).tuples().all()
+
+    @staticmethod
+    def _available_memberships(
+        user_id: uuid.UUID,
+    ) -> Select[tuple[OrganizationMembership]]:
+        return (
             select(OrganizationMembership)
             .join(
-                Organization,
-                Organization.id == OrganizationMembership.organization_id,
+                Organization, Organization.id == OrganizationMembership.organization_id
             )
             .where(
                 OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
-                OrganizationMembership.organization_id == organization_id,
                 OrganizationMembership.user_id == user_id,
                 OrganizationMembership.status == "ACTIVE",
                 Organization.status == "ACTIVE",
             )
-            .execution_options(populate_existing=True)
         )
 
     def has_membership_for_user(self, user_id: uuid.UUID) -> bool:

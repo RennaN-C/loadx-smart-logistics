@@ -287,7 +287,7 @@ enviar o contexto por header ou payload.
 nesta fase. Sessões sem contexto ou com outra organização são revogadas na
 resolução; contas sem membership legada ativa não recebem nova sessão.
 
-O produto continua single-tenant. O seletor e a troca de empresa dependem de
+O produto continua single-tenant. Habilitar outra empresa depende de
 `organization_id`, FKs compostas, filtros explícitos e testes de isolamento
 em todos os módulos.
 
@@ -297,8 +297,9 @@ em todos os módulos.
 organizações. A resolução anexa `ResolvedOrganizationContext` imutável ao objeto
 interno `ResolvedAuthSession`, com os dados atuais da membership persistida.
 Contexto inexistente, membership/organização inativa ou organização não legada
-mantêm as recusas e revogações de sessão existentes. Cabeçalho, query e body não
-escolhem esse contexto.
+mantêm as recusas e revogações de sessão existentes. O contexto de cada
+requisição vem da sessão persistida. O UUID enviado à rota de troca passa pela
+validação das opções elegíveis antes da nova emissão.
 
 `CONFIRMADO` (#441): emissão e resolução exigem correspondência entre papel,
 perfil e motorista da membership validada e os campos de compatibilidade de
@@ -315,7 +316,9 @@ emissão. A substituição gera outro token/CSRF, conserva o vencimento absoluto
 original e afeta somente a sessão apresentada. Duas chamadas concorrentes para
 o mesmo token anterior admitem uma única substituição.
 
-O resolver permite apenas a empresa legada nesta etapa. Um destino desconhecido
-ou não habilitado é recusado e a sessão anterior continua válida. O seletor,
-o contrato HTTP e a limpeza de cache da troca aguardam o gate de isolamento
-da ADR-049.
+`GET /auth/organizations` informa o contexto ativo e as opções elegíveis da
+conta. `POST /auth/organizations/switch` aplica a operação de substituição e
+devolve o token CSRF e o cookie da nova sessão. O resolver permite apenas a
+empresa legada nesta etapa. Destino desconhecido ou não habilitado recebe
+`AUTH_ORGANIZATION_UNAVAILABLE` e a sessão anterior continua válida. A
+liberação da segunda empresa depende dos gates da ADR-049.
