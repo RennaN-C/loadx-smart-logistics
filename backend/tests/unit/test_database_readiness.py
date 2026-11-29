@@ -73,7 +73,7 @@ def _install_fake_connection(
 
 def test_loads_the_versioned_alembic_head() -> None:
     assert _load_expected_heads(DEFAULT_ALEMBIC_CONFIG_PATH) == frozenset(
-        {"20261128_0051"}
+        {"20261128_0052"}
     )
 
 

@@ -13,6 +13,7 @@ from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
 from app.modules.occurrences.repository import OccurrenceRepository
 from app.modules.occurrences.schemas import OccurrenceCreate
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 
 
@@ -41,12 +42,13 @@ class OccurrenceService:
         self,
         db: Session,
         *,
+        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
         notification_service: OperationalNotificationService | None = None,
     ) -> None:
         self.db = db
-        self.repository = OccurrenceRepository(db)
-        self.trip_service = TripService(db)
-        self.delivery_reference_service = DeliveryReferenceService(db)
+        self.repository = OccurrenceRepository(db, organization_id)
+        self.trip_service = TripService(db, organization_id=organization_id)
+        self.delivery_reference_service = DeliveryReferenceService(db, organization_id)
         self.driver_service = DriverService(db)
         self.notification_service = (
             notification_service or OperationalNotificationService()
@@ -80,7 +82,9 @@ class OccurrenceService:
             if delivery.trip_id != data.trip_id:
                 raise OccurrenceDeliveryTripMismatchError
 
-        occurrence = Occurrence(**data.model_dump())
+        occurrence = Occurrence(
+            organization_id=trip.organization_id, **data.model_dump()
+        )
         try:
             occurrence = self.repository.add(occurrence)
             self.notification_service.stage(

@@ -23,6 +23,11 @@ G07 e das migrations aprovadas. Não equivale a homologação multiempresa.
 
 ## Estado atual
 
+`CONFIRMADO` em G08-B: `20261128_0052` deriva a organização da viagem,
+recusa dados históricos divergentes e exige que a entrega opcional pertença
+à mesma viagem e organização. As operações HTTP usam a organização validada
+da sessão. A segunda empresa permanece fora da operação HTTP.
+
 `CONFIRMADO`: `POST /api/v1/occurrences` registra texto obrigatório e URL de
 foto opcional, vinculados a uma viagem e, quando informado, a uma entrega da
 mesma viagem.

@@ -2,21 +2,28 @@
 
 import uuid
 from datetime import UTC, datetime
+from importlib import import_module
 
 import pytest
-from sqlalchemy import select
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.modules.deliveries.models import Trip
 from app.modules.occurrences.models import Occurrence
 from app.modules.occurrences.reference_service import OccurrenceReferenceService
 from app.modules.occurrences.repository import OccurrenceRepository
 from app.modules.occurrences.service import OccurrenceNotFoundError, OccurrenceService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 from tests.integration.test_messages_api import finish_loading
 from tests.integration.test_tenancy_g06b import loading_pair
 from tests.integration.test_tenancy_g07a import trip_pair
 
 __all__ = ("loading_pair", "trip_pair")
+
+MIGRATION = import_module("migrations.versions.20261128_0052_scope_occurrences")
 
 
 @pytest.fixture
@@ -25,6 +32,7 @@ def occurrence_pair(trip_pair, session_factory):
     at = datetime(2025, 1, 1, tzinfo=UTC)
     with session_factory() as db:
         local = Occurrence(
+            organization_id=LEGACY_ORGANIZATION_ID,
             trip_id=uuid.UUID(local_trip["id"]),
             delivery_id=uuid.UUID(local_trip["deliveries"][0]["id"]),
             type="DELAY",
@@ -33,6 +41,7 @@ def occurrence_pair(trip_pair, session_factory):
             created_at=at,
         )
         other = Occurrence(
+            organization_id=foreign["organization"],
             trip_id=foreign["trip"],
             delivery_id=foreign["delivery"],
             type="DELAY",
@@ -45,6 +54,78 @@ def occurrence_pair(trip_pair, session_factory):
         identifiers = local.id, other.id
         db.commit()
     return scenario, local_trip, foreign, identifiers
+
+
+def test_persisted_organization_rejects_another_tenants_delivery(
+    occurrence_pair, session_factory
+):
+    _, local_trip, foreign, _ = occurrence_pair
+    with session_factory() as db:
+        db.add(
+            Occurrence(
+                organization_id=LEGACY_ORGANIZATION_ID,
+                trip_id=uuid.UUID(local_trip["id"]),
+                delivery_id=foreign["delivery"],
+                type="DELAY",
+                description="Ocorrência fictícia inválida",
+            )
+        )
+        with pytest.raises(IntegrityError) as exc:
+            db.flush()
+        assert exc.value.orig.sqlstate == "23503"
+        assert (
+            exc.value.orig.diag.constraint_name
+            == "fk_occurrences__organization_delivery_trip"
+        )
+
+
+def test_persisted_ownership_backfills_and_rolls_back_with_history(
+    occurrence_pair, session_factory
+):
+    _, _, foreign, (local_id, other_id) = occurrence_pair
+    with session_factory() as db:
+        db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        statement = text(
+            "SELECT id, trip_id, delivery_id, description, created_at FROM occurrences ORDER BY id"
+        )
+        before = db.execute(statement).all()
+        with Operations.context(MigrationContext.configure(db.connection())):
+            MIGRATION.downgrade()
+            assert db.execute(statement).all() == before
+            MIGRATION.upgrade()
+        assert db.execute(statement).all() == before
+        scope = dict(
+            db.execute(select(Occurrence.id, Occurrence.organization_id)).tuples().all()
+        )
+        assert scope[local_id] == LEGACY_ORGANIZATION_ID
+        assert scope[other_id] == foreign["organization"]
+
+
+def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
+    occurrence_pair, session_factory
+):
+    _, _, foreign, (local_id, _) = occurrence_pair
+    with session_factory() as db:
+        db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        with Operations.context(MigrationContext.configure(db.connection())):
+            MIGRATION.downgrade()
+        db.execute(
+            text("UPDATE occurrences SET delivery_id=:delivery WHERE id=:id"),
+            {"id": local_id, "delivery": foreign["delivery"]},
+        )
+        with (
+            pytest.raises(DBAPIError, match="occurrence ownership cannot be proven"),
+            db.begin_nested(),
+            Operations.context(MigrationContext.configure(db.connection())),
+        ):
+            MIGRATION.upgrade()
+        assert (
+            db.scalar(
+                text("SELECT delivery_id FROM occurrences WHERE id=:id"),
+                {"id": local_id},
+            )
+            == foreign["delivery"]
+        )
 
 
 def test_known_cached_foreign_occurrence_is_hidden_without_altering_history(

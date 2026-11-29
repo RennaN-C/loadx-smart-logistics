@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.occurrences.models import Occurrence
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.trucks.models import Truck
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -139,11 +140,13 @@ def test_operational_indicators_aggregates_real_domain_states(
         db.add_all(
             (
                 Occurrence(
+                    organization_id=LEGACY_ORGANIZATION_ID,
                     trip_id=uuid.UUID(trips[0]["id"]),
                     type="DELAY",
                     description="Atraso para teste de indicadores.",
                 ),
                 Occurrence(
+                    organization_id=LEGACY_ORGANIZATION_ID,
                     trip_id=uuid.UUID(trips[1]["id"]),
                     type="VEHICLE_PROBLEM",
                     description="Problema para teste de indicadores.",

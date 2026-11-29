@@ -265,6 +265,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             "migrations.versions.20261128_0051_scope_delivery_trip_events"
         )
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).downgrade()
             tenant_events.downgrade()
             tenant_deliveries.downgrade()
             oc94_reconcile.downgrade()
@@ -296,6 +299,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             oc94_reconcile.upgrade()
             tenant_deliveries.upgrade()
             tenant_events.upgrade()
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).upgrade()
         assert (
             db.scalar(
                 text(

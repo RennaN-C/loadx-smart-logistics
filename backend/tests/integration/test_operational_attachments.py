@@ -19,6 +19,7 @@ from app.modules.attachments.service import AttachmentService
 from app.modules.auth.models import AuthSession
 from app.modules.deliveries.models import Delivery
 from app.modules.occurrences.models import Occurrence
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -35,7 +36,10 @@ def attachments(command_scenario):  # noqa: F811
     with s.factory() as db:
         s.order_id = db.get(Delivery, s.delivery_id).order_id
         occurrence = Occurrence(
-            trip_id=s.trip_id, type="OTHER", description="Fixture fictícia"
+            organization_id=LEGACY_ORGANIZATION_ID,
+            trip_id=s.trip_id,
+            type="OTHER",
+            description="Fixture fictícia",
         )
         db.add(occurrence)
         db.flush()

@@ -597,6 +597,12 @@ dos registros persistidos. O modelo físico aprovado permanece inalterado.
 
 ### `occurrences`
 
+`CONFIRMADO` (G08-B): `organization_id` é obrigatório e deriva da viagem.
+A FK de `(organization_id, trip_id)` valida a viagem. A FK de
+`(organization_id, delivery_id, trip_id)` valida a entrega quando informada.
+`(organization_id, id)` identifica o recurso no escopo. O backfill interrompe
+a migration se a entrega existente pertencer a outra viagem ou organização.
+
 Ocorrências registradas durante carregamento, viagem ou entrega.
 
 - `id`: UUID, PK.

@@ -78,10 +78,6 @@ class DeliveryReferenceService:
         """Composable ownership scope; callers must also validate the active identity."""
         return self.repository.ids_for_driver(driver_id)
 
-    def trip_ids_in_organization(self) -> Select[tuple[uuid.UUID]]:
-        """All persisted trips in the trusted context, regardless of status."""
-        return self.repository.ids_in_organization()
-
     def get_trip_for_notification(self, trip_id: uuid.UUID) -> Trip | None:
         """Lock the current operational recipient during notification processing."""
         return self.repository.get_for_update(trip_id)

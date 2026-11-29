@@ -23,6 +23,7 @@ from app.modules.notifications.models import (
 from app.modules.notifications.schemas import PreferencesWrite
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -541,6 +542,7 @@ def test_tied_timestamps_have_stable_id_order(client, operation, session_factory
         identifiers = []
         for _ in range(3):
             event = Occurrence(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(trip["id"]),
                 type="DELAY",
                 description="Fato fictício simultâneo",
