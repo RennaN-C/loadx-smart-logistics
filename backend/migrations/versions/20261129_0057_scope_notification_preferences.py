@@ -92,7 +92,7 @@ def downgrade() -> None:
     """)
     )
     op.drop_constraint(
-        "ck_notification_preferences__operational_preferences_moved",
+        op.f("ck_notification_preferences__operational_preferences_moved"),
         "notification_preferences",
         type_="check",
     )
