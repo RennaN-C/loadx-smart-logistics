@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -19,12 +20,12 @@ from .schemas import ChatRequest, Source
 
 
 def planning_context(
-    db: Session, user: User, data: ChatRequest
+    db: Session, user: User, data: ChatRequest, organization_id: UUID
 ) -> tuple[list[Source], list[dict]]:
     facts: list[Source] = []
     links: list[dict] = []
     if data.diagnostic_token:
-        facts.append(diagnostic_context(user, data.diagnostic_token))
+        facts.append(diagnostic_context(user, data.diagnostic_token, organization_id))
     if not data.plan_id and not data.distribution_id:
         return facts, links
     if not has_permission(user, "loadx.planning.read"):
@@ -118,8 +119,8 @@ def require_checker_approval(user: User, status: str) -> None:
         )
 
 
-def diagnostic_context(user: User, token: str) -> Source:
-    diagnostic = read_capacity_diagnostic(token, user)
+def diagnostic_context(user: User, token: str, organization_id: UUID) -> Source:
+    diagnostic = read_capacity_diagnostic(token, user, organization_id=organization_id)
     return Source(
         name="Tentativa automática sem capacidade suficiente",
         criteria=(

@@ -18,6 +18,12 @@ operacional paginada, não métricas globais de clientes/negócio.
 401/403/404/422/429 usam envelope padrão. Falha de IA gera FALLBACK sem esconder
 falha de autorização. Requisições não alteram estado operacional.
 
+`CONFIRMADO`: a API resolve a organização pela sessão e limita as consultas à
+operação legada neste estágio. O diagnóstico assinado do cálculo expira após
+15 minutos e a assinatura é vinculada à organização, sem acrescentar seu UUID
+ao conteúdo. Na transição para a nova assinatura, diagnósticos antigos expiram
+para o chat. A tentativa já realizada e o cálculo físico permanecem preservados.
+
 ## Ferramentas
 
 - `get_company_summary`: nome institucional, somente ADMIN.
