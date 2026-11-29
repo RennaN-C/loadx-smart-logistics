@@ -112,8 +112,7 @@ def create_user(
     )
     db.add(user)
     db.flush()
-    if db.get_bind().dialect.name == "postgresql":
-        OrganizationMembershipRepository(db).sync_legacy_membership(user)
+    OrganizationMembershipRepository(db).sync_legacy_membership(user)
     return user
 
 

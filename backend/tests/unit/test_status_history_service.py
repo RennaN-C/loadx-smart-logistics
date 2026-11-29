@@ -7,6 +7,7 @@ from app.modules.access_profiles.models import AccessProfile
 from app.modules.drivers.models import (
     Driver,
 )
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.schemas import StatusHistoryCreate
 from app.modules.status_history.service import (
@@ -33,6 +34,8 @@ def create_user(db: Session) -> User:
         active=True,
     )
     db.add(user)
+    db.flush()
+    OrganizationMembershipRepository(db).sync_legacy_membership(user)
     db.commit()
     db.refresh(user)
     return user
