@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_current_session, require_permission
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.status_history.schemas import AuditEntryRead
 from app.modules.status_history.service import AuditInvalidPeriodError, AuditService
 from app.modules.users.models import User
@@ -74,8 +75,11 @@ AuditEventType = Literal[
 ]
 
 
-def get_audit_service(db: Annotated[Session, Depends(get_db)]) -> AuditService:
-    return AuditService(db)
+def get_audit_service(
+    db: Annotated[Session, Depends(get_db)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+) -> AuditService:
+    return AuditService(db, session.auth_session.active_organization_id)
 
 
 @router.get(

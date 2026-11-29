@@ -5,12 +5,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.modules.deliveries.models import Delivery, Trip
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.schemas import StatusHistoryCreate
 from app.modules.status_history.service import StatusHistoryService
 from app.modules.users.models import User
 from app.modules.users.schemas import UserCreate
 from app.modules.users.service import UserService
 from tests.integration.auth_helpers import issue_session_headers
+from tests.integration.test_deliveries_api import seed_operational_scenario
 
 SessionFactory = Callable[[], Session]
 
@@ -133,10 +136,29 @@ def test_audit_lists_and_filters_each_operational_entity_before_pagination(
     admin: User,
     admin_headers: dict[str, str],
 ) -> None:
-    entity_ids = {
-        entity_type: uuid.uuid4()
-        for entity_type in ("ORDER", "LOAD_PLAN", "TRIP", "DELIVERY")
-    }
+    scenario = seed_operational_scenario(session_factory)
+    with session_factory() as db:
+        trip = Trip(
+            organization_id=LEGACY_ORGANIZATION_ID,
+            load_plan_id=scenario.load_plan_id,
+            driver_id=scenario.driver_id,
+            deliveries=[
+                Delivery(
+                    organization_id=LEGACY_ORGANIZATION_ID,
+                    order_id=scenario.order_ids[0],
+                    sequence=1,
+                )
+            ],
+        )
+        db.add(trip)
+        db.flush()
+        entity_ids = {
+            "ORDER": scenario.order_ids[0],
+            "LOAD_PLAN": scenario.load_plan_id,
+            "TRIP": trip.id,
+            "DELIVERY": trip.deliveries[0].id,
+        }
+        db.commit()
     for entity_type, entity_id in entity_ids.items():
         record_status(
             session_factory,
@@ -177,7 +199,7 @@ def test_audit_filters_by_actor_event_type_and_period(
     record_status(
         session_factory,
         entity_type="ORDER",
-        entity_id=uuid.uuid4(),
+        entity_id=seed_operational_scenario(session_factory).order_ids[0],
         actor_id=admin.id,
     )
 
@@ -205,7 +227,7 @@ def test_audit_paginates_after_server_side_filters(
     admin: User,
     admin_headers: dict[str, str],
 ) -> None:
-    entity_id = uuid.uuid4()
+    entity_id = seed_operational_scenario(session_factory).order_ids[0]
     record_status(
         session_factory,
         entity_type="ORDER",

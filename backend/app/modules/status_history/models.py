@@ -1,7 +1,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Uuid, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -10,6 +20,24 @@ from app.database.base import Base
 class StatusHistory(Base):
     __tablename__ = "status_history"
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "id", name="uq_status_history__organization_id"
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "changed_by"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_status_history__org_actor",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_status_history__organization_entity",
+            "organization_id",
+            "entity_type",
+            "entity_id",
+        ),
         CheckConstraint(
             "entity_type IN ('ORDER', 'LOAD_PLAN', 'TRIP', 'DELIVERY', 'LOAD_DISTRIBUTION', 'LOAD_DISTRIBUTION_PART')",
             name="entity_type_allowed",
@@ -19,6 +47,9 @@ class StatusHistory(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     entity_type: Mapped[str] = mapped_column(String(64), nullable=False)
     entity_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     old_status: Mapped[str | None] = mapped_column(String(32))

@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ApiError
 from app.core.responses import openapi_error_responses
 from app.database.session import get_db
-from app.modules.auth.dependencies import require_any_permission
+from app.modules.auth.dependencies import get_current_session, require_any_permission
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.service import TripAccessForbiddenError, TripNotFoundError
 from app.modules.status_history.timeline_schemas import TimelinePage
 from app.modules.status_history.timeline_service import OperationalTimelineService
@@ -31,13 +32,14 @@ def get_trip_timeline(
     trip_id: uuid.UUID,
     current_user: Reader,
     db: Db,
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> TimelinePage:
     try:
-        return OperationalTimelineService(db).list_trip(
-            trip_id, current_user=current_user, page=page, page_size=page_size
-        )
+        return OperationalTimelineService(
+            db, session.auth_session.active_organization_id
+        ).list_trip(trip_id, current_user=current_user, page=page, page_size=page_size)
     except TripNotFoundError:
         raise ApiError(404, "TRIP_NOT_FOUND", "Viagem nao encontrada.") from None
     except TripAccessForbiddenError:

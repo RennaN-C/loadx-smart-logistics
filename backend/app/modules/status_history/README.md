@@ -18,6 +18,16 @@ Módulo responsável pelo histórico operacional de status e pela consulta de au
 - ações automáticas podem usar ator nulo;
 - repetição idempotente de estado não cria histórico duplicado.
 
+`CONFIRMADO` na revisão candidata `20261129_0054`: `status_history` recebe
+`organization_id` a partir do recurso polimórfico verificado e protege o ator
+manual com FK para membership. A timeline e a consulta de mudanças de status
+recortam a organização da sessão. A referência `(organization_id, id)` fica
+disponível para o G10. A auditoria administrativa mista segue em etapa própria.
+
+`RISCO IDENTIFICADO`: a migração recusa referências e atribuições históricas
+que não podem ser provadas. Planejar a retirada de escritores antigos, que
+omitem a coluna, antes da aplicação remota. Nenhuma segunda empresa é ativada.
+
 ## Auditoria administrativa — OC97
 
 - `audit_events` complementa o histórico operacional sem alterar registros existentes;

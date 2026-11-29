@@ -90,7 +90,7 @@ class LoadDistributionService:
         self.orders = OrderService(db)
         self.products = ProductService(db)
         self.trucks = TruckService(db)
-        self.history = StatusHistoryService(db)
+        self.history = StatusHistoryService(db, organization_id)
 
     def _sources(self, order_ids, *, lock: bool, allow_operational: bool = False):
         orders = tuple(self.orders.get_orders(order_ids, for_update=lock))

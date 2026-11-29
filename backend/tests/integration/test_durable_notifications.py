@@ -23,6 +23,7 @@ from app.modules.occurrences.models import Occurrence
 from app.modules.occurrences.schemas import OccurrenceCreate
 from app.modules.occurrences.service import OccurrenceService
 from app.modules.orders.models import Order
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import StatusHistory
 from app.modules.users.models import User
 from tests.integration.notification_helpers import clear_outbox_fixture
@@ -367,7 +368,7 @@ def test_uncertain_result_after_mock_stays_claimed_and_is_not_retried(
 @pytest.mark.parametrize(
     "violation",
     [
-        "wrong_trip_history",
+        "wrong_history_resource",
         "wrong_transition",
         "forged_result",
         "identity_change",
@@ -379,15 +380,18 @@ def test_native_constraints_reject_invalid_notification_writes(scenario, violati
     s = scenario
     row = row_for(s, register(s))
     with s.factory() as db:
-        if violation in {"wrong_trip_history", "wrong_transition"}:
+        if violation in {"wrong_history_resource", "wrong_transition"}:
             history = StatusHistory(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 id=uuid.uuid4(),
-                entity_type="TRIP",
-                entity_id=uuid.uuid4()
-                if violation == "wrong_trip_history"
+                entity_type="DELIVERY"
+                if violation == "wrong_history_resource"
+                else "TRIP",
+                entity_id=s.delivery_id
+                if violation == "wrong_history_resource"
                 else s.trip_id,
                 old_status="SCHEDULED"
-                if violation == "wrong_trip_history"
+                if violation == "wrong_history_resource"
                 else "IN_ROUTE",
                 new_status="IN_ROUTE",
                 changed_by=s.actors["manager"],

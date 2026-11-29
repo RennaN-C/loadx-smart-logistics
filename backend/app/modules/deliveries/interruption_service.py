@@ -108,7 +108,7 @@ class TripInterruptionService:
         self.db = db
         self.organization_id = organization_id
         self.trips = TripService(db, organization_id=organization_id)
-        self.history = StatusHistoryService(db)
+        self.history = StatusHistoryService(db, organization_id)
 
     @staticmethod
     def as_read(event: TripInterruptionEvent, status: str) -> TripInterruptionRead:

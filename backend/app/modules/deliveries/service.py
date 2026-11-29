@@ -150,7 +150,7 @@ class TripService:
             notification_service or OperationalNotificationService()
         )
         self.order_service = OrderService(db)
-        self.status_history_service = StatusHistoryService(db)
+        self.status_history_service = StatusHistoryService(db, organization_id)
         self.truck_service = TruckService(db)
 
     def get_trip(

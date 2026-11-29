@@ -624,6 +624,12 @@ Ocorrências registradas durante carregamento, viagem ou entrega.
 
 ### `status_history`
 
+`CONFIRMADO` na candidata `20261129_0054`: `organization_id` é obrigatório e
+`(organization_id, id)` é referenciável. A trigger verifica o dono persistido
+do par `(entity_type, entity_id)` em gravações e troca de escopo. Ator não nulo
+exige membership na organização. A migração valida autoria e origem polimórfica
+sem remover histórico, abortando quando a propriedade não pode ser comprovada.
+
 Histórico auditável de mudanças de status.
 
 - `id`: UUID, PK.
