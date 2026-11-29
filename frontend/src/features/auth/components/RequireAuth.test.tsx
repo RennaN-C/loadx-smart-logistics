@@ -12,6 +12,7 @@ function renderWithRoute() {
     <MemoryRouter initialEntries={["/"]}>
       <Routes>
         <Route path="/login" element={<p>tela de login</p>} />
+        <Route path="/select-organization" element={<p>selecao de empresa</p>} />
         <Route element={<RequireAuth />}>
           <Route path="/" element={<p>conteudo protegido</p>} />
         </Route>
@@ -69,5 +70,15 @@ describe("RequireAuth", () => {
     renderWithRoute();
 
     expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  it("impede entrada antes da seleção de empresa", () => {
+    vi.mocked(useAuth).mockReturnValue({
+      status: "authenticated", user: null, login: vi.fn(), updateUser: vi.fn(), logout: vi.fn(),
+      organizationSelectionRequired: true,
+    });
+    renderWithRoute();
+    expect(screen.getByText("selecao de empresa")).toBeInTheDocument();
+    expect(screen.queryByText("conteudo protegido")).not.toBeInTheDocument();
   });
 });

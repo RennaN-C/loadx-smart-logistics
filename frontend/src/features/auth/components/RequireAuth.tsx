@@ -4,7 +4,7 @@ import { useAuth } from "../hooks/useAuth";
 import { SessionLoading } from "./SessionLoading";
 
 export function RequireAuth() {
-  const { status } = useAuth();
+  const { status, organizationSelectionRequired } = useAuth();
   const location = useLocation();
 
   if (status === "loading") {
@@ -13,6 +13,10 @@ export function RequireAuth() {
 
   if (status === "unauthenticated") {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (organizationSelectionRequired) {
+    return <Navigate to="/select-organization" replace />;
   }
 
   return <Outlet />;

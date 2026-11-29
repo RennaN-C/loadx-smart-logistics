@@ -1,5 +1,12 @@
 # Feature: auth
 
+`CONFIRMADO` nesta branch: empresas elegíveis vêm de `GET /auth/organizations`.
+Login com várias opções exige seleção; uma opção entra diretamente. A troca
+usa `POST /auth/organizations/switch`, confirma a empresa ativa devolvida,
+descarta referências locais de otimização e recarrega a página para limpar
+consultas, notificações e Loxi. Cookie HttpOnly e CSRF novos vêm da API.
+A segunda empresa depende do gate do backend.
+
 Login, sessão e proteção de rotas.
 
 ## Estrutura
