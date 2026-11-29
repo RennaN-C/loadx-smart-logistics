@@ -1534,6 +1534,19 @@ sessões. DRIVER pode existir sem vínculo conforme API atual; sem vínculo ativ
 não acessa viagens próprias. UI informa esse limite e não cria exigência adicional.
 
 
+## v1.4.0 — Sessão organizacional
+
+`CONFIRMADO` (#441): os endpoints de sessão organizacional usam cookie e
+retornam `{active_organization_id, organizations: [{id, display_name, role}]}`.
+`GET /api/v1/auth/organizations` lista memberships ativas de organizações
+elegíveis. `POST /api/v1/auth/organizations/switch` exige Origin/CSRF e recebe
+`{organization_id}`. Em `200`, substitui o cookie HttpOnly e devolve o novo
+`X-CSRF-Token`. A sessão anterior é revogada na mesma transação da emissão e o
+novo vencimento absoluto preserva o prazo anterior. Ambas as respostas usam
+`Cache-Control: no-store`. Destino indisponível recebe `403` com código
+`AUTH_ORGANIZATION_UNAVAILABLE`. A política atual torna apenas a organização
+legada elegível.
+
 ## OC112 — Perfis e permissões efetivas
 
 `CONFIRMADO`: /access-profiles adiciona GET/POST da coleção, GET /permissions e

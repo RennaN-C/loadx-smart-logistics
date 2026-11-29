@@ -153,6 +153,8 @@ EXPECTED_ERROR_STATUSES = {
     ("/ready", "get"): {"500", "503"},
     ("/api/v1/auth/login", "post"): {"401", "403", "422", "429", "500", "503"},
     ("/api/v1/auth/me", "get"): {"401", "403", "422", "500"},
+    ("/api/v1/auth/organizations", "get"): {"401", "403", "422", "500"},
+    ("/api/v1/auth/organizations/switch", "post"): {"401", "403", "422", "500"},
     ("/api/v1/auth/logout", "post"): {"401", "403", "422", "500"},
     ("/api/v1/audit", "get"): {"401", "403", "422", "500"},
     ("/api/v1/users", "get"): {"401", "403", "422", "500"},
