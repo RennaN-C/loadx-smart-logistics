@@ -41,6 +41,7 @@ class OperationalNotificationService:
         self._validate_origin(db, event_type, trip_id, status_history_id, occurrence_id)
         row, created = OperationalNotificationRepository(db).record(
             event_type=event_type,
+            organization_id=trip.organization_id,
             trip_id=trip_id,
             recipient_driver_id=recipient_driver_id,
             status_history_id=status_history_id,

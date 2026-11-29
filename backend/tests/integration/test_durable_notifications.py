@@ -87,6 +87,7 @@ def test_record_is_durable_after_service_restart_and_is_not_an_outbound_receipt(
         assert loaded.occurrence_id == occurrence_id
         assert set(loaded.__table__.columns.keys()) == {
             "id",
+            "organization_id",
             "event_type",
             "status_history_id",
             "occurrence_id",

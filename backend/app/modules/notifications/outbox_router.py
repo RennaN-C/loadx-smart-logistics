@@ -42,7 +42,9 @@ def get_service(
     # The administrative API uses a shared queue until G10 scopes its rows.
     if session.auth_session.active_organization_id != LEGACY_ORGANIZATION_ID:
         raise ApiError(403, "AUTH_FORBIDDEN", AUTH_FORBIDDEN_MESSAGE)
-    return OutboxService(db)
+    return OutboxService(
+        db, organization_id=session.auth_session.active_organization_id
+    )
 
 
 Service = Annotated[OutboxService, Depends(get_service)]

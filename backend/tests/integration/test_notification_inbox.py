@@ -323,7 +323,11 @@ def test_concurrent_read_keeps_first_timestamp(client, operation, session_factor
         with session_factory() as db:
             user = db.scalar(select(User).where(User.driver_id == scenario.driver_id))
             barrier.wait(timeout=10)
-            return InboxService(db).mark_read(user, identifier).read_at
+            return (
+                InboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
+                .mark_read(user, identifier)
+                .read_at
+            )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: read(), range(2)))

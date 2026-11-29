@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -35,6 +36,18 @@ ERROR_CODES = (
 class OutboxEvent(Base):
     __tablename__ = "outbox_events"
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "id", name="uq_outbox_events__organization_id"
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "notification_id"],
+            [
+                "operational_notifications.organization_id",
+                "operational_notifications.id",
+            ],
+            name="fk_outbox_events__organization_notification",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("notification_id"),
         UniqueConstraint("idempotency_key"),
         CheckConstraint(
@@ -61,6 +74,9 @@ class OutboxEvent(Base):
         Index("ix_outbox_events__created", "created_at", "id"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     notification_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("operational_notifications.id", ondelete="RESTRICT"), nullable=False
     )
@@ -96,6 +112,12 @@ class OutboxEvent(Base):
 class OutboxAttempt(Base):
     __tablename__ = "outbox_attempts"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "outbox_event_id"],
+            ["outbox_events.organization_id", "outbox_events.id"],
+            name="fk_outbox_attempts__organization_event",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("outbox_event_id", "generation"),
         CheckConstraint("generation >= 0", name="generation_valid"),
         CheckConstraint(
@@ -112,6 +134,9 @@ class OutboxAttempt(Base):
         CheckConstraint("origin IN ('LEGACY','WORKER')", name="origin_allowed"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     outbox_event_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("outbox_events.id", ondelete="RESTRICT"), nullable=False
     )
@@ -129,7 +154,27 @@ class OutboxAttempt(Base):
 
 class OutboxRetryCommand(Base):
     __tablename__ = "outbox_retry_commands"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "outbox_event_id"],
+            ["outbox_events.organization_id", "outbox_events.id"],
+            name="fk_outbox_retry_commands__organization_event",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "actor_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_outbox_retry_commands__organization_actor",
+            ondelete="RESTRICT",
+        ),
+    )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     outbox_event_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("outbox_events.id", ondelete="RESTRICT"), nullable=False
     )

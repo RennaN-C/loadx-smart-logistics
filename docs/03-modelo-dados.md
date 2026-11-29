@@ -955,6 +955,17 @@ result e error_code; outbox_retry_commands fixa UUID idempotente, evento, ator F
 RESTRICT e data. Auditoria acrescenta OUTBOX_REPROCESSED/OUTBOX_EVENT. Sem payload
 de texto/telefone, sem exclusão automática. Migration 20261020_0027.
 
+`CONFIRMADO` na candidata `20261129_0056`: `operational_notifications`,
+`notification_recipients`, `outbox_events`, `outbox_attempts` e
+`outbox_retry_commands` recebem `organization_id` obrigatório. A migração
+deriva a propriedade da viagem e das relações já persistidas, validando origem,
+destinatário e histórico antes de instalar FKs compostas. Notificações e eventos
+exibem chave `(organization_id, id)`; recibos pessoais exigem membership da mesma
+organização; tentativas e comandos de retry referenciam o evento da mesma
+organização. O downgrade recusa linhas de outra organização. Preferências mistas
+`SECURITY`/operacionais permanecem para revisão própria, sem associar a opção
+global de segurança a uma empresa por fallback.
+
 
 ## OC90 — entrega por perna física
 

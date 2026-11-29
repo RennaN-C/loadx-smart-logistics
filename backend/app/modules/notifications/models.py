@@ -6,8 +6,10 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -20,6 +22,35 @@ from app.database.base import Base
 class OperationalNotification(Base):
     __tablename__ = "operational_notifications"
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "id",
+            name="uq_operational_notifications__organization_id",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "trip_id"],
+            ["trips.organization_id", "trips.id"],
+            name="fk_operational_notifications__organization_trip",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "recipient_driver_id"],
+            ["drivers.organization_id", "drivers.id"],
+            name="fk_operational_notifications__organization_driver",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "occurrence_id"],
+            ["occurrences.organization_id", "occurrences.id"],
+            name="fk_operational_notifications__organization_occurrence",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "status_history_id"],
+            ["status_history.organization_id", "status_history.id"],
+            name="fk_operational_notifications__organization_history",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "(event_type = 'TRIP_STARTED' AND status_history_id IS NOT NULL AND occurrence_id IS NULL) OR "
             "(event_type = 'OCCURRENCE_REGISTERED' AND occurrence_id IS NOT NULL AND status_history_id IS NULL)",
@@ -58,6 +89,9 @@ class OperationalNotification(Base):
         ),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     status_history_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("status_history.id", ondelete="RESTRICT")
@@ -85,6 +119,24 @@ class OperationalNotification(Base):
 class NotificationRecipient(Base):
     __tablename__ = "notification_recipients"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "notification_id"],
+            [
+                "operational_notifications.organization_id",
+                "operational_notifications.id",
+            ],
+            name="fk_notification_recipients__organization_notification",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_notification_recipients__organization_user",
+            ondelete="RESTRICT",
+        ),
         Index(
             "ix_notification_recipients__user_created",
             "user_id",
@@ -104,6 +156,9 @@ class NotificationRecipient(Base):
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

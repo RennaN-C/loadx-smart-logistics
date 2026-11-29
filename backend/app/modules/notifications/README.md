@@ -1,5 +1,12 @@
 # Notificações operacionais — OC84
 
+`CONFIRMADO` na revisão candidata 0056: fatos, destinatários e fila/outbox
+persistem organização derivada da viagem e conferida por FKs compostas. Inbox
+e administração da fila recebem o contexto validado da sessão e filtram antes
+da paginação e da busca por UUID. O worker continua processando a fila global
+por fatos persistidos, sem aceitar organização de payload. Preferências por
+organização exigem revisão própria porque SECURITY é global.
+
 `CONFIRMADO`: implementação persistente autorizada pela
 [revisão técnica da PR #226](https://github.com/RennaN-C/loadx-smart-logistics/pull/226#issuecomment-6289881953).
 WhatsApp continua exclusivamente mock (ADRs 036/037). A OC84 não criou rotas ou UI;

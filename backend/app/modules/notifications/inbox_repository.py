@@ -15,6 +15,7 @@ from app.modules.notifications.models import (
 from app.modules.notifications.models import (
     OperationalNotification as Notification,
 )
+from app.modules.organizations.models import OrganizationMembership
 
 
 class InboxRepository:
@@ -22,7 +23,11 @@ class InboxRepository:
         self.db = db
 
     def stage_recipients(
-        self, notification_id: uuid.UUID, category: str, eligible
+        self,
+        notification_id: uuid.UUID,
+        organization_id: uuid.UUID,
+        category: str,
+        eligible,
     ) -> None:
         accounts = eligible.subquery()
         disabled = (
@@ -37,8 +42,19 @@ class InboxRepository:
         self.db.execute(
             insert(Recipient)
             .from_select(
-                ["notification_id", "user_id"],
-                select(literal(notification_id), accounts.c.id).where(~disabled),
+                ["notification_id", "user_id", "organization_id"],
+                select(
+                    literal(notification_id), accounts.c.id, literal(organization_id)
+                )
+                .join(
+                    OrganizationMembership,
+                    OrganizationMembership.user_id == accounts.c.id,
+                )
+                .where(
+                    ~disabled,
+                    OrganizationMembership.organization_id == organization_id,
+                    OrganizationMembership.status == "ACTIVE",
+                ),
             )
             .on_conflict_do_nothing()
         )
@@ -48,6 +64,7 @@ class InboxRepository:
         user_id: uuid.UUID,
         events: Sequence[str],
         *,
+        organization_id: uuid.UUID,
         driver_id=None,
         trip_ids=None,
     ):
@@ -62,7 +79,12 @@ class InboxRepository:
                 Recipient.read_at,
             )
             .join(Recipient, Recipient.notification_id == Notification.id)
-            .where(Recipient.user_id == user_id, Notification.event_type.in_(events))
+            .where(
+                Recipient.user_id == user_id,
+                Recipient.organization_id == organization_id,
+                Notification.organization_id == organization_id,
+                Notification.event_type.in_(events),
+            )
         )
         if driver_id is not None:
             query = query.where(

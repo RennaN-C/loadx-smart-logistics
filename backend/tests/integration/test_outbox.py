@@ -31,6 +31,7 @@ from app.modules.notifications.outbox_models import (
 from app.modules.notifications.outbox_repository import OutboxRepository
 from app.modules.notifications.outbox_service import OutboxService
 from app.modules.notifications.worker import process_one
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -80,7 +81,7 @@ def due(s, identifier):
 
 def retry(s, identifier, command=None):
     with s.factory() as db:
-        return OutboxService(db).retry(
+        return OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID).retry(
             identifier, command or uuid.uuid4(), db.get(User, s.actors["admin"])
         )
 
@@ -576,7 +577,7 @@ def test_pagination_is_deterministic_empty_pages_keep_totals(queued):
     for _ in range(3):
         register(s)
     with s.factory() as db:
-        service = OutboxService(db)
+        service = OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
         asc = service.list_events(
             PaginationParams(1, 2, "asc"), status=None, event_type=None
         )
@@ -631,7 +632,7 @@ def test_same_manual_command_concurrent_replay_has_one_audit(queued):
 def test_service_rejects_non_admin_and_command_reuse_on_other_event(queued):
     s, identifier, _ = queued
     with s.factory() as db:
-        service = OutboxService(db)
+        service = OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
         command_id = uuid.uuid4()
         actor = db.get(User, s.actors["manager"])
         with pytest.raises(ApiError) as denied:

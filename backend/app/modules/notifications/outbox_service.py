@@ -41,9 +41,18 @@ def retry_delay(
 
 
 class OutboxService:
-    def __init__(self, db: Session) -> None:
+    def __init__(
+        self, db: Session, *, organization_id: uuid.UUID | None = None
+    ) -> None:
         self.db = db
-        self.repository = OutboxRepository(db)
+        self.organization_id = organization_id
+        self.repository = OutboxRepository(db, organization_id=organization_id)
+
+    def _require_scope(self) -> None:
+        if self.organization_id is None:
+            raise ValueError(
+                "organization context is required for outbox administration"
+            )
 
     def stage(self, notification: OperationalNotification) -> None:
         self.repository.stage(notification)
@@ -153,6 +162,7 @@ class OutboxService:
             )
 
     def list_events(self, pagination, **filters):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import EventRead
 
         result = self.repository.list(pagination, **filters)
@@ -161,6 +171,7 @@ class OutboxService:
         )
 
     def summary(self):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import QueueSummary
 
         rows = self.repository.summary()
@@ -176,11 +187,13 @@ class OutboxService:
         )
 
     def detail(self, identifier):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import EventRead
 
         return EventRead.model_validate(self._get(identifier))
 
     def attempts(self, identifier, pagination: PaginationParams):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import AttemptRead
 
         self._get(identifier)
@@ -190,6 +203,7 @@ class OutboxService:
         )
 
     def source(self, identifier, actor):
+        self._require_scope()
         event = self._get(identifier)
         notification = OperationalNotificationRepository(self.db).get(
             event.notification_id
@@ -198,6 +212,7 @@ class OutboxService:
         return f"/trips/{notification.trip_id}"
 
     def retry(self, identifier, command_id, actor):
+        self._require_scope()
         try:
             actor = UserService(self.db).get_user_for_authorization(actor.id)
             if not actor.active or actor.role != "ADMIN":
