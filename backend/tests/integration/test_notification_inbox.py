@@ -23,6 +23,7 @@ from app.modules.notifications.models import (
 from app.modules.notifications.schemas import PreferencesWrite
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -282,6 +283,7 @@ def test_origin_is_real_and_reauthorization_hides_revoked_access(
             select(User).where(User.driver_id == scenario.driver_id)
         )
         driver_user.driver_id = None
+        OrganizationMembershipRepository(db).sync_legacy_membership(driver_user)
         db.commit()
     assert inbox(client, scenario.driver_headers)["total"] == 0
     assert (
