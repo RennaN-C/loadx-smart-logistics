@@ -505,7 +505,8 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
             migration.downgrade()
             db.execute(
                 text(
-                    "INSERT INTO trips (id,load_plan_id,driver_id) VALUES (:id,:plan,:driver)"
+                    "INSERT INTO trips (id,load_plan_id,driver_id,organization_id) "
+                    "SELECT :id,:plan,:driver,organization_id FROM load_plans WHERE id=:plan"
                 ),
                 {
                     "id": trip_id,
@@ -796,7 +797,8 @@ def test_upgrade_rejects_inconsistent_old_delivery_without_losing_data(multi):
             migration.downgrade()
         db.execute(
             text(
-                "INSERT INTO trips (id,load_plan_id,driver_id) VALUES (:id,:plan,:driver)"
+                "INSERT INTO trips (id,load_plan_id,driver_id,organization_id) "
+                "SELECT :id,:plan,:driver,organization_id FROM load_plans WHERE id=:plan"
             ),
             {
                 "id": trip_id,
