@@ -5,9 +5,11 @@ from importlib import import_module
 from threading import Barrier
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.database.session import get_db
 from app.integrations.evidence_storage import EvidenceStorageError, FakeEvidenceStorage
@@ -94,6 +96,10 @@ def payload(**updates):
     return {"event_id": str(uuid.uuid4()), "content_base64": image_base64(), **updates}
 
 
+def _storage_key(identifier):
+    return uuid.uuid5(LEGACY_ORGANIZATION_ID, f"loadx:attachment:{identifier}")
+
+
 def create(s, resource="deliveries", actor="manager", data=None):
     return s.client.post(
         s.path(resource), json=data or payload(), headers=s.headers(actor)
@@ -113,9 +119,20 @@ def test_register_download_replay_revoke_and_audit(attachments, resource, actor)
         s.actors[actor]
     )
     assert row["status"] == "ACTIVE"
-    assert not {"content_base64", "event_id", "fingerprint", "url", "path"} & row.keys()
+    assert (
+        not {
+            "content_base64",
+            "event_id",
+            "fingerprint",
+            "storage_key",
+            "organization_id",
+            "url",
+            "path",
+        }
+        & row.keys()
+    )
     assert create(s, resource, actor, data).json() == row
-    assert len(s.storage.objects) == 1
+    assert set(s.storage.objects) == {_storage_key(row["id"])}
     path = f"{s.path(resource)}/{row['id']}"
     assert s.client.get(path, headers=s.headers(actor)).json() == row
     assert s.client.get(s.path(resource), headers=s.headers(actor)).json()["items"] == [
@@ -273,7 +290,7 @@ def test_corrupt_missing_blob_and_metadata_without_storage(attachments):
     s = attachments
     row = create(s).json()
     path = f"{s.path()}/{row['id']}"
-    s.storage.objects[uuid.UUID(row["id"])] = b"corrupt"
+    s.storage.objects[_storage_key(row["id"])] = b"corrupt"
     assert s.client.get(path + "/content", headers=s.headers()).status_code == 503
     s.storage.objects.clear()
     assert s.client.get(path + "/content", headers=s.headers()).status_code == 503
@@ -328,6 +345,8 @@ def test_database_constraints_protect_outside_service(attachments, mutation):
     s = attachments
     values = {
         "id": uuid.uuid4(),
+        "organization_id": LEGACY_ORGANIZATION_ID,
+        "storage_key": uuid.uuid4(),
         "trip_id": s.trip_id,
         "recorded_by": s.actors["manager"],
         "event_id": uuid.uuid4(),
@@ -364,6 +383,38 @@ def test_downgrade_refuses_historical_attachments(attachments):
         db.rollback()
 
 
+def test_scoped_storage_blocks_old_schema_and_preserves_historical_download(
+    attachments,
+):
+    s = attachments
+    identifier = uuid.UUID(create(s).json()["id"])
+    key = _storage_key(identifier)
+    blob = s.storage.objects[key]
+    migration = import_module(
+        "migrations.versions.20261129_0053_scope_operational_attachments"
+    )
+    with s.factory() as db:
+        with (
+            pytest.raises(DBAPIError, match="attachment downgrade refused"),
+            db.begin_nested(),
+            Operations.context(MigrationContext.configure(db.connection())),
+        ):
+            migration.downgrade()
+        db.execute(
+            text("UPDATE operational_attachments SET storage_key=id WHERE id=:id"),
+            {"id": identifier},
+        )
+        with Operations.context(MigrationContext.configure(db.connection())):
+            migration.downgrade()
+            migration.upgrade()
+        assert db.get(OperationalAttachment, identifier).storage_key == identifier
+        db.commit()
+    s.storage.objects[identifier] = s.storage.objects.pop(key)
+    result = s.client.get(f"{s.path()}/{identifier}/content", headers=s.headers())
+    assert result.status_code == 200, result.text
+    assert result.content == blob
+
+
 def test_upload_refuses_savepoint_bound_session(attachments):
     from sqlalchemy.orm import Session
 
@@ -397,7 +448,7 @@ def test_uncertain_commit_preserves_committed_blob_and_audit(attachments, monkey
             )
     with s.factory() as db:
         row = db.scalar(select(OperationalAttachment))
-        assert row is not None and row.id in s.storage.objects
+        assert row is not None and row.storage_key in s.storage.objects
         assert (
             db.scalar(
                 select(func.count())
@@ -467,4 +518,4 @@ def test_download_and_revoke_serialize_on_attachment_row(attachments, monkeypatc
             release.set()
         assert downloaded.result(timeout=10)[1] == "image/png"
         assert revoked.result(timeout=10).status == "REVOKED"
-    assert key in s.storage.objects
+    assert _storage_key(key) in s.storage.objects

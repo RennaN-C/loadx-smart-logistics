@@ -20,6 +20,7 @@ from app.modules.deliveries.evidence_content import validate_evidence_content
 from app.modules.deliveries.service import TripService
 from app.modules.occurrences.service import OccurrenceService
 from app.modules.orders.service import OrderService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.schemas import AuditEventCreate
 from app.modules.status_history.service import AuditService
 from app.modules.users.models import User
@@ -45,10 +46,17 @@ class AttachmentRevokedError(Exception):
 
 
 class AttachmentService:
-    def __init__(self, db: Session, storage: EvidenceStorage | None = None) -> None:
+    def __init__(
+        self,
+        db: Session,
+        storage: EvidenceStorage | None = None,
+        *,
+        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
+    ) -> None:
         self.db = db
+        self.organization_id = organization_id
         self.storage = storage
-        self.repository = AttachmentRepository(db)
+        self.repository = AttachmentRepository(db, organization_id)
 
     def _authorize(
         self,
@@ -58,6 +66,8 @@ class AttachmentService:
         *,
         operate: bool = False,
     ) -> User:
+        if self.organization_id != LEGACY_ORGANIZATION_ID:
+            raise AttachmentForbiddenError
         actor = UserService(self.db).get_user_for_authorization(current_user.id)
         if not actor.active:
             raise AttachmentForbiddenError
@@ -69,9 +79,9 @@ class AttachmentService:
         elif resource_type == "trips":
             self._authorize_trip_attachment(actor, resource_id, operate=operate)
         elif resource_type == "deliveries":
-            TripService(self.db).get_delivery_for_access(
-                resource_id, current_user=actor, operate=operate
-            )
+            TripService(
+                self.db, organization_id=self.organization_id
+            ).get_delivery_for_access(resource_id, current_user=actor, operate=operate)
         elif resource_type == "occurrences":
             permission = (
                 Permission.OCCURRENCES_MANAGE
@@ -83,9 +93,9 @@ class AttachmentService:
                 or has_permission(actor, Permission.TRIPS_OWN)
             ):
                 raise AttachmentForbiddenError
-            OccurrenceService(self.db).get_occurrence_for_access(
-                resource_id, current_user=actor
-            )
+            OccurrenceService(
+                self.db, organization_id=self.organization_id
+            ).get_occurrence_for_access(resource_id, current_user=actor)
         else:
             raise AttachmentNotFoundError
         return actor
@@ -98,7 +108,9 @@ class AttachmentService:
             or has_permission(actor, Permission.TRIPS_OWN)
         ):
             raise AttachmentForbiddenError
-        TripService(self.db).get_trip(identity, current_user=actor)
+        TripService(self.db, organization_id=self.organization_id).get_trip(
+            identity, current_user=actor
+        )
 
     def register(
         self,
@@ -108,7 +120,7 @@ class AttachmentService:
         *,
         current_user: User,
     ) -> AttachmentRead:
-        new_key = None
+        new_object = None
         try:
             if not isinstance(self.db.get_bind(), Engine) or self.storage is None:
                 raise EvidenceStorageError
@@ -119,8 +131,12 @@ class AttachmentService:
             fingerprint = hashlib.sha256(
                 f"{resource_type}:{resource_id}:{content.source_hash}".encode()
             ).hexdigest()
+            identifier = uuid.uuid4()
             candidate = OperationalAttachment(
-                id=uuid.uuid4(),
+                id=identifier,
+                storage_key=uuid.uuid5(
+                    self.organization_id, f"loadx:attachment:{identifier}"
+                ),
                 recorded_by=actor.id,
                 event_id=data.event_id,
                 media_type=content.media_type,
@@ -133,24 +149,24 @@ class AttachmentService:
             if row.fingerprint != fingerprint:
                 raise AttachmentIdentityConflictError
             if claimed:
-                new_key = row.id
-                self.storage.put(new_key, content.data)
+                new_object = (row.id, row.storage_key)
+                self.storage.put(row.storage_key, content.data)
                 self._audit("ATTACHMENT_REGISTERED", row.id, actor.id)
             result = AttachmentRead.model_validate(row)
             self.db.commit()
             return result
         except Exception:
             self.db.rollback()
-            if new_key is not None:
-                self._compensate(new_key)
+            if new_object is not None:
+                self._compensate(*new_object)
             raise
 
-    def _compensate(self, key: uuid.UUID) -> None:
+    def _compensate(self, key: uuid.UUID, storage_key: uuid.UUID) -> None:
         try:
             committed = self.repository.exists(key)
             self.db.rollback()
             if not committed and self.storage is not None:
-                self.storage.discard(key)
+                self.storage.discard(storage_key)
         except Exception:  # noqa: BLE001 - uncertain commit must preserve confirmed bytes
             self.db.rollback()
             logger.error("attachment cleanup unavailable: %s", key)
@@ -208,7 +224,7 @@ class AttachmentService:
             raise AttachmentRevokedError
         if self.storage is None:
             raise EvidenceStorageError
-        content = self.storage.read(key)
+        content = self.storage.read(row.storage_key)
         if (
             len(content) != row.size_bytes
             or hashlib.sha256(content).hexdigest() != row.sha256

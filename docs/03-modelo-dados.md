@@ -824,6 +824,13 @@ Policy tem CHECK PostgreSQL jsonb_typeof(allowed_categories)='array'.
 ## OC110 — anexos operacionais
 
 `CONFIRMADO`: contrato aditivo da Issue #157, detalhado na ADR-033. Tabela
+`CONFIRMADO` na candidata `20261129_0053`: `operational_attachments` persiste
+`organization_id` obrigatório, com `(organization_id, id)` único. FKs compostas
+ligam o anexo ao recurso, ao autor e ao eventual revogador da organização. A
+chave `storage_key` privada e única preserva objetos históricos com o UUID do
+anexo e separa novos objetos por namespace organizacional. A idempotência é
+única em `(organization_id, recorded_by, event_id)`.
+
 `operational_attachments`: UUID `id`, exatamente uma FK RESTRICT entre `order_id`,
 `trip_id`, `delivery_id`, `occurrence_id`; `recorded_by`/`revoked_by` referenciam
 usuários com RESTRICT. `event_id` com UNIQUE por autor permite retry sem outro

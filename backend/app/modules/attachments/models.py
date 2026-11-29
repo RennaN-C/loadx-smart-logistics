@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -15,12 +16,43 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+
+ATTACHMENT_SCOPE_PARENTS = {
+    "order_id": ("orders", "id"),
+    "trip_id": ("trips", "id"),
+    "delivery_id": ("deliveries", "id"),
+    "occurrence_id": ("occurrences", "id"),
+    "recorded_by": ("organization_memberships", "user_id"),
+    "revoked_by": ("organization_memberships", "user_id"),
+}
 
 
 class OperationalAttachment(Base):
     __tablename__ = "operational_attachments"
     __table_args__ = (
-        UniqueConstraint("recorded_by", "event_id"),
+        UniqueConstraint(
+            "organization_id",
+            "recorded_by",
+            "event_id",
+            name="uq_operational_attachments__recorded_by_event_id",
+        ),
+        UniqueConstraint(
+            "organization_id", "id", name="uq_operational_attachments__organization_id"
+        ),
+        CheckConstraint(
+            f"storage_key <> id OR organization_id = '{LEGACY_ORGANIZATION_ID}'",
+            name="legacy_storage_key",
+        ),
+        *(
+            ForeignKeyConstraint(
+                ["organization_id", column],
+                [f"{table}.organization_id", f"{table}.{target}"],
+                name=f"fk_operational_attachments__org_{column}",
+                ondelete="RESTRICT",
+            )
+            for column, (table, target) in ATTACHMENT_SCOPE_PARENTS.items()
+        ),
         *(
             Index(
                 f"ix_operational_attachments__{resource}_recorded",
@@ -49,6 +81,8 @@ class OperationalAttachment(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    storage_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, unique=True)
     order_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("orders.id", ondelete="RESTRICT")
     )

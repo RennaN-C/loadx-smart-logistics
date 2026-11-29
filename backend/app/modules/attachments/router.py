@@ -23,7 +23,8 @@ from app.modules.attachments.service import (
     AttachmentRevokedError,
     AttachmentService,
 )
-from app.modules.auth.dependencies import get_current_user
+from app.modules.auth.dependencies import get_current_session, get_current_user
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.evidence_content import EvidenceContentInvalidError
 from app.modules.deliveries.evidence_router import get_evidence_storage
 from app.modules.deliveries.service import (
@@ -46,8 +47,11 @@ Actor = Annotated[User, Depends(get_current_user)]
 
 def get_attachment_service(
     db: Annotated[Session, Depends(get_db)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> AttachmentService:
-    return AttachmentService(db)
+    return AttachmentService(
+        db, organization_id=session.auth_session.active_organization_id
+    )
 
 
 Service = Annotated[AttachmentService, Depends(get_attachment_service)]

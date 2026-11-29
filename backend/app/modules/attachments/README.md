@@ -62,6 +62,24 @@ silenciosa. Não há notificações externas, OCR ou antivírus.
 Migration 20261009_0021 → 20261009_0020, único head. Downgrade somente sem anexos
 ou auditoria OC110; revogados também bloqueiam perda.
 
+## G09-B — propriedade persistida
+
+`CONFIRMADO` na candidata `20261129_0053` sobre `20261128_0052`: sessão, recurso,
+autor e revogador são reconciliados com a organização por FKs compostas. A
+idempotência usa `(organization_id, recorded_by, event_id)`. Metadata e bytes
+são obtidos somente pelo recurso autorizado e pela organização da sessão. A
+interface continua omitindo a chave privada `storage_key`.
+
+Chaves históricas preservam o UUID original do anexo. Chaves novas são UUIDs
+derivados do namespace da organização e do UUID do anexo. Upload, leitura e
+compensação de falha usam a chave explícita persistida. O downgrade só é válido
+com chaves históricas legadas. Ele recusa metadados que a API antiga deixaria de
+encontrar no storage. Segunda organização operacional e storage de produção
+continuam desabilitados.
+
+`RISCO IDENTIFICADO`: o rollout precisa retirar a API antiga antes de liberar
+upload com chaves novas. A API antiga também não preenche as colunas obrigatórias.
+
 ## Erros e validação
 
 Envelope padrão code/message/details: AUTH_FORBIDDEN 403;

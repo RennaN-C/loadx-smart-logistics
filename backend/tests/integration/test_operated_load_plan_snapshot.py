@@ -266,6 +266,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
         )
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261128_0052_scope_occurrences"
             ).downgrade()
             tenant_events.downgrade()
@@ -301,6 +304,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             tenant_events.upgrade()
             import_module(
                 "migrations.versions.20261128_0052_scope_occurrences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
             ).upgrade()
         assert (
             db.scalar(

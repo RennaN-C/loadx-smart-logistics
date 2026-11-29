@@ -90,9 +90,15 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
         )
         before = db.execute(statement).all()
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).downgrade()
             MIGRATION.downgrade()
             assert db.execute(statement).all() == before
             MIGRATION.upgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).upgrade()
         assert db.execute(statement).all() == before
         scope = dict(
             db.execute(select(Occurrence.id, Occurrence.organization_id)).tuples().all()
@@ -108,6 +114,9 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
     with session_factory() as db:
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).downgrade()
             MIGRATION.downgrade()
         db.execute(
             text("UPDATE occurrences SET delivery_id=:delivery WHERE id=:id"),
@@ -119,6 +128,9 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
             Operations.context(MigrationContext.configure(db.connection())),
         ):
             MIGRATION.upgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).upgrade()
         assert (
             db.scalar(
                 text("SELECT delivery_id FROM occurrences WHERE id=:id"),
