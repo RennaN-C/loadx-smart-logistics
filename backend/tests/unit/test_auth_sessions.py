@@ -184,11 +184,13 @@ def test_resolve_session_uses_current_database_role(db_session: Session) -> None
     issued = service.create_session(user.id)
     user.role = "CHECKER"
     db_session.add(user)
+    OrganizationMembershipRepository(db_session).sync_legacy_membership(user)
     db_session.commit()
 
     resolved = service.resolve_session(issued.token)
 
     assert resolved.user.role == "CHECKER"
+    assert resolved.organization_context.role == "CHECKER"
 
 
 def test_csrf_token_is_stable_tied_to_session_and_constant_time_validated(

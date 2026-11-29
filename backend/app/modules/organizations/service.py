@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.organizations.repository import OrganizationMembershipRepository
+from app.modules.users.models import User
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,16 @@ class ResolvedOrganizationContext:
     role: str
     custom_profile_id: uuid.UUID | None
     driver_id: uuid.UUID | None
+
+    def matches_legacy_authorization(self, user: User) -> bool:
+        """Verify the legacy fields still used by operational services."""
+        return (
+            self.organization_id == LEGACY_ORGANIZATION_ID
+            and self.user_id == user.id
+            and self.role == user.role
+            and self.custom_profile_id == user.custom_profile_id
+            and self.driver_id == user.driver_id
+        )
 
 
 class OrganizationContextService:
