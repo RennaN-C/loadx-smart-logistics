@@ -1,13 +1,17 @@
 """Real PostgreSQL checks for the internal session organization-context boundary."""
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.core.config import settings
 from app.modules.access_profiles.models import AccessProfile
+from app.modules.auth.models import AuthSession
 from app.modules.auth.sessions import AuthSessionInvalidError, AuthSessionService
 from app.modules.drivers.models import Driver
 from app.modules.organizations.models import (
@@ -263,3 +267,145 @@ def test_driver_disagreement_refuses_session_even_when_roles_match(session_facto
 
         with pytest.raises(AuthSessionInvalidError):
             AuthSessionService(db).create_session(user.id)
+
+
+def test_context_replacement_rotates_token_and_csrf_without_extending_absolute_expiry(
+    session_factory,
+):
+    with session_factory() as db:
+        user, _ = _actor(db)
+        now = datetime(2026, 10, 19, tzinfo=UTC)
+        sessions = AuthSessionService(db, now_provider=lambda: now)
+        prior = sessions.create_session(user.id)
+        unrelated = sessions.create_session(user.id)
+        deadline = now + timedelta(minutes=12)
+        prior.auth_session.absolute_expires_at = deadline
+        db.commit()
+        now += timedelta(minutes=9)
+
+        replacement = sessions.replace_organization_context(
+            prior.token, prior.csrf_token, LEGACY_ORGANIZATION_ID
+        )
+
+        assert replacement.auth_session.id != prior.auth_session.id
+        assert replacement.token != prior.token
+        assert replacement.csrf_token != prior.csrf_token
+        assert not sessions.validate_csrf_token(replacement.token, prior.csrf_token)
+        assert prior.auth_session.revoked_at == now
+        assert replacement.auth_session.absolute_expires_at == deadline
+        assert replacement.auth_session.idle_expires_at == deadline
+        with pytest.raises(AuthSessionInvalidError):
+            sessions.resolve_session(prior.token)
+        assert sessions.resolve_session(replacement.token).user.id == user.id
+        assert sessions.resolve_session(unrelated.token).user.id == user.id
+
+
+@pytest.mark.parametrize(
+    ("denied", "bad_csrf"),
+    [
+        ("csrf", "invalid"),
+        ("csrf", "inválido"),
+        ("other_organization", None),
+        ("unknown", None),
+    ],
+)
+def test_refused_context_keeps_the_original_authorized_session(
+    session_factory, denied, bad_csrf
+):
+    with session_factory() as db:
+        user, _ = _actor(db)
+        other = _other_membership(db, user.id)
+        sessions = AuthSessionService(db)
+        prior = sessions.create_session(user.id)
+        organization = {
+            "csrf": LEGACY_ORGANIZATION_ID,
+            "other_organization": other.organization_id,
+            "unknown": uuid.uuid4(),
+        }[denied]
+        csrf = bad_csrf if bad_csrf is not None else prior.csrf_token
+
+        with pytest.raises(AuthSessionInvalidError):
+            sessions.replace_organization_context(prior.token, csrf, organization)
+
+        assert prior.auth_session.revoked_at is None
+        assert sessions.resolve_session(prior.token).user.id == user.id
+
+
+def test_replacement_rechecks_membership_before_issuing_session(session_factory):
+    with session_factory() as db:
+        user, membership = _actor(db)
+        sessions = AuthSessionService(db)
+        prior = sessions.create_session(user.id)
+        membership.status = "SUSPENDED"
+        db.commit()
+
+        with pytest.raises(AuthSessionInvalidError):
+            sessions.replace_organization_context(
+                prior.token, prior.csrf_token, LEGACY_ORGANIZATION_ID
+            )
+
+        assert prior.auth_session.revoked_at is not None
+        assert (
+            len(
+                db.scalars(
+                    select(AuthSession).where(AuthSession.user_id == user.id)
+                ).all()
+            )
+            == 1
+        )
+
+
+def test_context_replacement_rolls_back_revocation_if_issuing_fails(
+    session_factory, monkeypatch
+):
+    with session_factory() as db:
+        user, _ = _actor(db)
+        sessions = AuthSessionService(db)
+        prior = sessions.create_session(user.id)
+
+        def fail_issuance(_session):
+            db.flush()
+            raise RuntimeError("issue failed")
+
+        monkeypatch.setattr(sessions.repository, "add", fail_issuance)
+
+        with pytest.raises(RuntimeError, match="issue failed"):
+            sessions.replace_organization_context(
+                prior.token, prior.csrf_token, LEGACY_ORGANIZATION_ID
+            )
+
+        assert sessions.resolve_session(prior.token).user.id == user.id
+
+
+def test_concurrent_replacements_of_same_session_commit_once(committed_session_factory):
+    factory = committed_session_factory
+    with factory() as db:
+        user, _ = _actor(db)
+        user_id = user.id
+        prior = AuthSessionService(db).create_session(user_id)
+
+    barrier = Barrier(2)
+
+    def replace():
+        with factory() as db:
+            sessions = AuthSessionService(db)
+            barrier.wait(timeout=10)
+            try:
+                return sessions.replace_organization_context(
+                    prior.token, prior.csrf_token, LEGACY_ORGANIZATION_ID
+                ).token
+            except AuthSessionInvalidError:
+                return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tokens = list(pool.map(lambda _: replace(), range(2)))
+
+    assert tokens.count(None) == 1
+    with factory() as db:
+        rows = db.scalars(
+            select(AuthSession).where(AuthSession.user_id == user_id)
+        ).all()
+        assert len(rows) == 2
+        assert sum(row.revoked_at is None for row in rows) == 1
+        issued = next(token for token in tokens if token is not None)
+        assert AuthSessionService(db).resolve_session(issued).user.id == user_id
