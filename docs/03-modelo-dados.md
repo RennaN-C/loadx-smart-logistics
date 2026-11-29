@@ -77,6 +77,13 @@ Retenção histórica e cancelamento/reprocessamento estão na ADR-028.
 
 ## OC80 — evidências de entrega
 
+`CONFIRMADO` na candidata `20261129_0055`: `delivery_evidences` persiste
+`organization_id` com FKs compostas para entrega, histórico do recibo e
+memberships de autor/revogador. Uma trigger confere se o recibo corresponde à
+conclusão da entrega. `storage_key` é única e privada. O backfill preserva o
+UUID já usado pelos objetos históricos e novas chaves usam o namespace da
+organização. A idempotência passa a `(organization_id, recorded_by, event_id)`.
+
 `RECOMENDAÇÃO`: ADR-027 propõe delivery_evidences no módulo deliveries, sem mudar
 Delivery/receipt OC78. Migration 20261007_0014 sucede 20261006_0013.
 

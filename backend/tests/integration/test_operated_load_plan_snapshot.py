@@ -266,6 +266,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
         )
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).downgrade()
             import_module(
@@ -313,6 +316,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             ).upgrade()
             import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
             ).upgrade()
         assert (
             db.scalar(

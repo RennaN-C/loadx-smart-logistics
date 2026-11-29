@@ -18,6 +18,7 @@ from app.modules.deliveries.evidence_schemas import (
 )
 from app.modules.deliveries.schemas import DeliveryReceiptRead
 from app.modules.deliveries.service import TripAccessForbiddenError, TripService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 from app.modules.users.service import UserService
 
@@ -35,11 +36,18 @@ class EvidenceRevokedError(Exception):
 
 
 class DeliveryEvidenceService:
-    def __init__(self, db: Session, storage: EvidenceStorage) -> None:
+    def __init__(
+        self,
+        db: Session,
+        storage: EvidenceStorage,
+        *,
+        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
+    ) -> None:
         self.db = db
         self.storage = storage
-        self.repository = DeliveryEvidenceRepository(db)
-        self.trip_service = TripService(db)
+        self.organization_id = organization_id
+        self.repository = DeliveryEvidenceRepository(db, organization_id)
+        self.trip_service = TripService(db, organization_id=organization_id)
 
     def _authorize(
         self, delivery_id: uuid.UUID, current_user: User, *, operate: bool = False
@@ -59,7 +67,7 @@ class DeliveryEvidenceService:
         *,
         current_user: User,
     ) -> DeliveryEvidenceRead:
-        new_key: uuid.UUID | None = None
+        new_object: tuple[uuid.UUID, uuid.UUID] | None = None
         try:
             # Binary IO needs a real owning transaction, not OC79's domain
             # savepoint. Runtime request Sessions are bound directly to Engine.
@@ -70,8 +78,12 @@ class DeliveryEvidenceService:
             fingerprint = hashlib.sha256(
                 f"{delivery_id}:{data.kind}:{content.source_hash}".encode()
             ).hexdigest()
+            identifier = uuid.uuid4()
             candidate = DeliveryEvidence(
-                id=uuid.uuid4(),
+                id=identifier,
+                storage_key=uuid.uuid5(
+                    self.organization_id, f"loadx:evidence:{identifier}"
+                ),
                 delivery_id=delivery_id,
                 receipt_id=receipt.id,
                 recorded_by=current_user.id,
@@ -86,26 +98,28 @@ class DeliveryEvidenceService:
             if row.fingerprint != fingerprint:
                 raise EvidenceIdentityConflictError
             if claimed:
-                new_key = row.id
-                self.storage.put(new_key, content.data)
+                new_object = (row.id, row.storage_key)
+                self.storage.put(row.storage_key, content.data)
             result = DeliveryEvidenceRead.model_validate(row)
             self.db.commit()
         except Exception:
             self.db.rollback()
-            if new_key is not None:
-                self._compensate_if_uncommitted(new_key)
+            if new_object is not None:
+                self._compensate_if_uncommitted(*new_object)
             raise
         self._log(SecurityEvent.DELIVERY_EVIDENCE_REGISTERED, result.id)
         return result
 
-    def _compensate_if_uncommitted(self, key: uuid.UUID) -> None:
+    def _compensate_if_uncommitted(
+        self, key: uuid.UUID, storage_key: uuid.UUID
+    ) -> None:
         try:
             # A network failure during COMMIT can leave its outcome uncertain.
             # Never delete bytes that a committed metadata row may reference.
-            committed = self.db.get(DeliveryEvidence, key)
+            committed = self.repository.exists(key)
             self.db.rollback()
-            if committed is None:
-                self.storage.discard(key)
+            if not committed:
+                self.storage.discard(storage_key)
         except Exception:  # noqa: BLE001 - preserve original failure without provider details
             self.db.rollback()
             emit_security_event(
@@ -149,7 +163,7 @@ class DeliveryEvidenceService:
         row = self._get_row(delivery_id, evidence_id)
         if row.status != "ACTIVE":
             raise EvidenceRevokedError
-        content = self.storage.read(row.id)
+        content = self.storage.read(row.storage_key)
         if (
             len(content) != row.size_bytes
             or hashlib.sha256(content).hexdigest() != row.sha256

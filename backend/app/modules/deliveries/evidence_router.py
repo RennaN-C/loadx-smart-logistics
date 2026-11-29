@@ -15,6 +15,8 @@ from app.integrations.evidence_storage import (
     EvidenceStorageError,
     LocalEvidenceStorage,
 )
+from app.modules.auth.dependencies import get_current_session
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.evidence_content import EvidenceContentInvalidError
 from app.modules.deliveries.evidence_schemas import (
     DeliveryEvidenceCreate,
@@ -33,6 +35,7 @@ from app.modules.deliveries.router import (
     DeliveryReader,
     _trip_error_response,
 )
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 router = APIRouter(
     prefix="/deliveries/{delivery_id}/evidences",
@@ -61,8 +64,12 @@ def get_evidence_storage() -> EvidenceStorage:
 def get_evidence_service(
     db: Annotated[Session, Depends(get_db)],
     storage: Annotated[EvidenceStorage, Depends(get_evidence_storage)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> DeliveryEvidenceService:
-    return DeliveryEvidenceService(db, storage)
+    organization_id = session.auth_session.active_organization_id
+    if organization_id != LEGACY_ORGANIZATION_ID:
+        raise ApiError(403, "AUTH_FORBIDDEN", "Organização operacional indisponível.")
+    return DeliveryEvidenceService(db, storage, organization_id=organization_id)
 
 
 EVIDENCE_ERRORS = (

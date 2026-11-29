@@ -218,6 +218,9 @@ def test_downgrade_preserves_foreign_trips_by_refusing_collapse(
             )
             db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
             import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).downgrade()
             import_module(
@@ -262,6 +265,9 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).downgrade()
             import_module(
@@ -290,6 +296,9 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
             import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).upgrade()
         assert db.execute(snapshot).all() == before
         assert db.execute(deliveries).all() == before_deliveries
         assert (
@@ -306,6 +315,9 @@ def test_upgrade_rejects_crossed_legacy_trip_before_schema_changes(
         driver = _foreign_driver(db, foreign["organization"])
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
             import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).downgrade()

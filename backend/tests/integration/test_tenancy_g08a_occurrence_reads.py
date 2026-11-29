@@ -91,6 +91,9 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
         before = db.execute(statement).all()
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).downgrade()
             import_module(
@@ -104,6 +107,9 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
             ).upgrade()
             import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
             ).upgrade()
         assert db.execute(statement).all() == before
         scope = dict(
@@ -120,6 +126,9 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
     with session_factory() as db:
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
             import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
             ).downgrade()
@@ -142,6 +151,9 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
             ).upgrade()
             import_module(
                 "migrations.versions.20261129_0054_scope_status_history"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
             ).upgrade()
         assert (
             db.scalar(
