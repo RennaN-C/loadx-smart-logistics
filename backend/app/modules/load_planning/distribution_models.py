@@ -108,6 +108,9 @@ class LoadDistributionPart(Base):
     __tablename__ = "load_distribution_parts"
     __table_args__ = (
         UniqueConstraint(
+            "organization_id", "id", name="uq_load_distribution_parts__organization_id"
+        ),
+        UniqueConstraint(
             "organization_id",
             "id",
             "distribution_id",

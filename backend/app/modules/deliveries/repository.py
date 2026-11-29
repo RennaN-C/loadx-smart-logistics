@@ -63,7 +63,10 @@ class TripRepository:
         )
         delivery_count = (
             select(func.count(Delivery.id))
-            .where(Delivery.trip_id == Trip.id)
+            .where(
+                Delivery.trip_id == Trip.id,
+                Delivery.organization_id == Trip.organization_id,
+            )
             .correlate(Trip)
             .scalar_subquery()
         )
@@ -94,8 +97,7 @@ class TripRepository:
     def count_deliveries_by_status(self) -> dict[str, int]:
         statement = (
             select(Delivery.status, func.count(Delivery.id))
-            .join(Trip, Trip.id == Delivery.trip_id)
-            .where(Trip.organization_id == self.organization_id)
+            .where(Delivery.organization_id == self.organization_id)
             .group_by(Delivery.status)
             .order_by(Delivery.status.asc())
         )
@@ -131,7 +133,10 @@ class TripRepository:
     def list_deliveries_for_update(self, trip_id: uuid.UUID) -> Sequence[Delivery]:
         statement = (
             select(Delivery)
-            .where(Delivery.trip_id == trip_id, Delivery.trip_id.in_(self._trip_ids()))
+            .where(
+                Delivery.trip_id == trip_id,
+                Delivery.organization_id == self.organization_id,
+            )
             .order_by(Delivery.id.asc())
             .with_for_update()
             .execution_options(populate_existing=True)
@@ -141,14 +146,18 @@ class TripRepository:
     def get_delivery(self, delivery_id: uuid.UUID) -> Delivery | None:
         return self.db.scalar(
             select(Delivery).where(
-                Delivery.id == delivery_id, Delivery.trip_id.in_(self._trip_ids())
+                Delivery.id == delivery_id,
+                Delivery.organization_id == self.organization_id,
             )
         )
 
     def get_delivery_for_update(self, delivery_id: uuid.UUID) -> Delivery | None:
         statement = (
             select(Delivery)
-            .where(Delivery.id == delivery_id, Delivery.trip_id.in_(self._trip_ids()))
+            .where(
+                Delivery.id == delivery_id,
+                Delivery.organization_id == self.organization_id,
+            )
             .with_for_update()
             .execution_options(populate_existing=True)
         )
@@ -171,7 +180,7 @@ class TripRepository:
         if not identifiers:
             return frozenset()
         statement = select(Delivery.order_id).where(
-            Delivery.trip_id.in_(self._trip_ids()),
+            Delivery.organization_id == self.organization_id,
             Delivery.order_id.in_(identifiers),
             Delivery.status != "CANCELED",
         )
@@ -187,7 +196,7 @@ class TripRepository:
         return frozenset(
             self.db.scalars(
                 select(Delivery.distribution_part_id).where(
-                    Delivery.trip_id.in_(self._trip_ids()),
+                    Delivery.organization_id == self.organization_id,
                     Delivery.order_id == order_id,
                     Delivery.distribution_part_id.is_not(None),
                     Delivery.status == "DELIVERED",
@@ -198,7 +207,14 @@ class TripRepository:
     def add(self, trip: Trip) -> Trip:
         if trip.organization_id not in (None, self.organization_id):
             raise ValueError("Trip belongs to a different organization.")
+        if any(
+            delivery.organization_id not in (None, self.organization_id)
+            for delivery in trip.deliveries
+        ):
+            raise ValueError("Delivery belongs to a different organization.")
         trip.organization_id = self.organization_id
+        for delivery in trip.deliveries:
+            delivery.organization_id = self.organization_id
         self.db.add(trip)
         self.db.flush()
         return trip
@@ -211,11 +227,33 @@ class TripRepository:
         return trip
 
     def update_delivery(self, delivery: Delivery) -> Delivery:
-        if self.get(delivery.trip_id) is None:
-            raise ValueError("Delivery trip belongs to a different organization.")
+        if delivery.organization_id != self.organization_id:
+            raise ValueError("Delivery belongs to a different organization.")
         self.db.add(delivery)
         self.db.flush()
         return delivery
+
+    def list_deliveries(
+        self,
+        pagination: PaginationParams,
+        *,
+        driver_id: uuid.UUID | None,
+        status: str | None,
+    ) -> PageResult[Delivery]:
+        filters = [Delivery.organization_id == self.organization_id]
+        if driver_id is not None:
+            filters.append(Trip.driver_id == driver_id)
+        if status is not None:
+            filters.append(Delivery.status == status)
+        direction = asc if pagination.sort_order == "asc" else desc
+        scope = select(Delivery).join(Trip, Trip.id == Delivery.trip_id).where(*filters)
+        total = self.db.scalar(scope.with_only_columns(func.count(Delivery.id))) or 0
+        deliveries = self.db.scalars(
+            scope.order_by(direction(Trip.created_at), direction(Delivery.id))
+            .offset(pagination.offset)
+            .limit(pagination.page_size)
+        ).all()
+        return PageResult.create(deliveries, pagination, total)
 
     def _trip_ids(self) -> Select[tuple[uuid.UUID]]:
         return select(Trip.id).where(Trip.organization_id == self.organization_id)

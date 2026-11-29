@@ -921,8 +921,12 @@ permissões. A organização usada nas rotas de viagens/entregas vem da sessão
 validada no backend; `organization_id` de body não integra o contrato e
 cabeçalhos/query não concedem acesso. Viagem ou entrega de outra organização
 é tratada como não encontrada. O serviço permanece restrito à organização
-legada até concluir os demais grupos e identidade contextual. Ownership de
-entregas/eventos e suas FKs completas permanece G07-B.
+legada até concluir os demais grupos e identidade contextual.
+
+`CONFIRMADO` na candidata G07-B: `GET /deliveries` usa a organização da mesma
+sessão para recortar itens, status e total paginado. A entrega persiste o escopo
+e exige viagem, pedido e parte opcional da organização, preservando payload e
+regras de visibilidade do motorista.
 
 `CONFIRMADO` (OC65): `POST /trips` e a transição efetiva para `IN_ROUTE` em
 `PATCH /trips/{id}/status` retornam HTTP `409` com código estável

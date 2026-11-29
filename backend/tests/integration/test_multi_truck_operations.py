@@ -139,6 +139,7 @@ def test_database_rejects_inconsistent_direct_writes(multi, mutation):
             if mutation in {"wrong_part", "no_part", "unknown_part", "wrong_order"}:
                 db.add(
                     Delivery(
+                        organization_id=LEGACY_ORGANIZATION_ID,
                         trip_id=uuid.UUID(trip["id"]),
                         order_id=uuid.uuid4()
                         if mutation == "wrong_order"
@@ -205,6 +206,7 @@ def test_duplicate_part_order_is_rejected_and_downgrade_preserves_legs(
     with s.factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(s.trips[0]["id"]),
                 order_id=uuid.UUID(s.order["id"]),
                 distribution_part_id=uuid.UUID(s.parts[0]["id"]),
@@ -323,6 +325,7 @@ def test_order_without_volumes_in_part_is_rejected_by_database(multi):
     with s.factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(trip["id"]),
                 order_id=uuid.UUID(other["id"]),
                 distribution_part_id=uuid.UUID(s.parts[0]["id"]),
@@ -426,6 +429,7 @@ def test_legacy_unique_order_survives_across_different_trips(client, session_fac
     with session_factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(second["id"]),
                 order_id=uuid.UUID(first["deliveries"][0]["order_id"]),
                 status="PENDING",
@@ -498,15 +502,20 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
         oc94_reconcile = import_module(
             "migrations.versions.20261021_0034_operated_distribution_reconciliation"
         )
+        tenant_trips = import_module("migrations.versions.20261126_0049_scope_trips")
+        tenant_deliveries = import_module(
+            "migrations.versions.20261128_0050_scope_deliveries"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            tenant_deliveries.downgrade()
+            tenant_trips.downgrade()
             oc94_reconcile.downgrade()
             oc94_pause.downgrade()
             oc94.downgrade()
             migration.downgrade()
             db.execute(
                 text(
-                    "INSERT INTO trips (id,load_plan_id,driver_id,organization_id) "
-                    "SELECT :id,:plan,:driver,organization_id FROM load_plans WHERE id=:plan"
+                    "INSERT INTO trips (id,load_plan_id,driver_id) VALUES (:id,:plan,:driver)"
                 ),
                 {
                     "id": trip_id,
@@ -524,6 +533,8 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
             oc94.upgrade()
             oc94_pause.upgrade()
             oc94_reconcile.upgrade()
+            tenant_trips.upgrade()
+            tenant_deliveries.upgrade()
         assert db.get(Delivery, delivery_id).distribution_part_id == uuid.UUID(
             s.parts[0]["id"]
         )
@@ -536,7 +547,7 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
         assert set(db.scalars(select(StatusHistory.id)).all()) == set(before)
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261126_0049"
+            == "20261128_0050"
         )
 
 
@@ -670,6 +681,7 @@ def test_database_rejects_valid_part_from_another_distribution(multi):
     with s.factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(trip["id"]),
                 order_id=uuid.UUID(s.order["id"]),
                 distribution_part_id=uuid.UUID(distribution["parts"][0]["id"]),
@@ -790,15 +802,20 @@ def test_upgrade_rejects_inconsistent_old_delivery_without_losing_data(multi):
         oc94_reconcile = import_module(
             "migrations.versions.20261021_0034_operated_distribution_reconciliation"
         )
+        tenant_trips = import_module("migrations.versions.20261126_0049_scope_trips")
+        tenant_deliveries = import_module(
+            "migrations.versions.20261128_0050_scope_deliveries"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            tenant_deliveries.downgrade()
+            tenant_trips.downgrade()
             oc94_reconcile.downgrade()
             oc94_pause.downgrade()
             oc94.downgrade()
             migration.downgrade()
         db.execute(
             text(
-                "INSERT INTO trips (id,load_plan_id,driver_id,organization_id) "
-                "SELECT :id,:plan,:driver,organization_id FROM load_plans WHERE id=:plan"
+                "INSERT INTO trips (id,load_plan_id,driver_id) VALUES (:id,:plan,:driver)"
             ),
             {
                 "id": trip_id,

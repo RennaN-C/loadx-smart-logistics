@@ -541,6 +541,13 @@ determinística, usando `id` como desempate na mesma direção.
 
 Entregas planejadas dentro de uma viagem.
 
+`CONFIRMADO` na candidata `20261128_0050`: `organization_id` é obrigatório e
+referencia, por FKs compostas, a viagem, o pedido e a parte opcional da mesma
+organização. A chave `(organization_id, id)` é única em entregas e nas partes
+referenciadas. A migration confere a origem legada e a compatibilidade da parte
+com o plano antes do backfill. A FK simples e os triggers de integridade física
+continuam protegendo o histórico e os pedidos já operados.
+
 - `id`: UUID, PK.
 - `trip_id`: UUID, FK para `trips.id`, obrigatório.
 - `order_id`: UUID, FK para `orders.id`, obrigatório.

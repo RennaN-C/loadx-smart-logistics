@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
+from app.core.pagination import PageResult, PaginationParams
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.deliveries.repository import TripRepository
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
@@ -47,6 +48,7 @@ class DeliveryReferenceService:
                 .filter(Delivery.status == "DELIVERED")
                 .label("delivered_leg_count"),
             )
+            .where(Delivery.organization_id == organization_id)
             .group_by(Delivery.trip_id)
             .subquery()
         )
@@ -68,12 +70,8 @@ class DeliveryReferenceService:
     @staticmethod
     def delivered_order_ids(organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID):
         """Orders with any delivered leg; this does not mean fully delivered."""
-        return (
-            select(Delivery.order_id)
-            .join(Trip, Trip.id == Delivery.trip_id)
-            .where(
-                Delivery.status == "DELIVERED", Trip.organization_id == organization_id
-            )
+        return select(Delivery.order_id).where(
+            Delivery.status == "DELIVERED", Delivery.organization_id == organization_id
         )
 
     def trip_ids_for_driver(self, driver_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
@@ -94,6 +92,17 @@ class DeliveryReferenceService:
 
     def get_delivery(self, delivery_id: uuid.UUID) -> Delivery | None:
         return self.repository.get_delivery(delivery_id)
+
+    def list_deliveries(
+        self,
+        pagination: PaginationParams,
+        *,
+        driver_id: uuid.UUID | None,
+        status: str | None,
+    ) -> PageResult[Delivery]:
+        return self.repository.list_deliveries(
+            pagination, driver_id=driver_id, status=status
+        )
 
     def get_trip_status_counts(self) -> TripStatusCounts:
         counts = self.repository.count_trips_by_status()
@@ -135,9 +144,7 @@ class DeliveryReferenceService:
             select(Delivery)
             .where(
                 Delivery.trip_id == trip_id,
-                Delivery.trip_id.in_(
-                    select(Trip.id).where(Trip.organization_id == self.organization_id)
-                ),
+                Delivery.organization_id == self.organization_id,
                 Delivery.status.in_(("PENDING", "IN_DELIVERY")),
             )
             .order_by(Delivery.sequence, Delivery.id)

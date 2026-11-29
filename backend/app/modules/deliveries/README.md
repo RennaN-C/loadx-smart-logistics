@@ -33,6 +33,17 @@ migration publicada. Upgrade recusa pais ausentes, cruzados ou não legados
 antes de adicionar coluna; downgrade recusa viagens não legadas. Nenhuma
 migration anterior é reescrita por este recorte.
 
+## G07-B — ownership persistido em entregas
+
+`CONFIRMADO` na candidata `20261128_0050`: entrega, viagem, pedido e parte
+opcional pertencem à mesma organização, com integridade verificada no banco.
+A listagem inclui o escopo da sessão no cálculo do total e nos resultados.
+A atribuição do contexto das entregas faz parte da transação da viagem.
+
+`RISCO IDENTIFICADO`: APIs anteriores à `0050` omitem a coluna obrigatória nas
+novas entregas. O procedimento de integração precisa retirar esses escritores
+ou validar uma ponte antes do rollout. O downgrade recusa registros não legados.
+
 `RISCO IDENTIFICADO`: após a remoção do default temporário, processos antigos
 que gravem viagens sem organização falham fechado. Antes de um rollout, validar
 a substituição desses processos e a janela de compatibilidade; aprovação desta

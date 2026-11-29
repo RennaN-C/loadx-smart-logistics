@@ -35,7 +35,8 @@ def test_alembic_has_current_revision_head() -> None:
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20261126_0049"]
+    assert script.get_heads() == ["20261128_0050"]
+    assert script.get_revision("20261128_0050").down_revision == "20261126_0049"
     assert script.get_revision("20261126_0049").down_revision == "20261126_0048"
     assert script.get_revision("20261126_0048").down_revision == "20261126_0047"
     assert script.get_revision("20261126_0047").down_revision == "20261126_0046"

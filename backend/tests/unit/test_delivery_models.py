@@ -70,5 +70,9 @@ def test_operational_foreign_keys_are_restrictive() -> None:
         "fk_deliveries__orders",
         "fk_deliveries__trips",
         "fk_deliveries__load_distribution_parts",
+        "fk_deliveries__organizations",
+        "fk_deliveries__organization_trip",
+        "fk_deliveries__organization_order",
+        "fk_deliveries__organization_part",
     }
     assert all(constraint.ondelete == "RESTRICT" for constraint in foreign_keys)
