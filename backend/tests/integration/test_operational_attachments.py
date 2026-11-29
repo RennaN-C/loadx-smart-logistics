@@ -22,6 +22,7 @@ from app.modules.auth.models import AuthSession
 from app.modules.deliveries.models import Delivery
 from app.modules.occurrences.models import Occurrence
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -36,6 +37,9 @@ def attachments(command_scenario):  # noqa: F811
     s = command_scenario
     s.storage = FakeEvidenceStorage()
     with s.factory() as db:
+        memberships = OrganizationMembershipRepository(db)
+        for actor_id in s.actors.values():
+            memberships.sync_legacy_membership(db.get(User, actor_id))
         s.order_id = db.get(Delivery, s.delivery_id).order_id
         occurrence = Occurrence(
             organization_id=LEGACY_ORGANIZATION_ID,

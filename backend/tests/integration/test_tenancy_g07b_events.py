@@ -135,6 +135,14 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
         )
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            attachment_scope = import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            )
+            occurrence_scope = import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            )
+            attachment_scope.downgrade()
+            occurrence_scope.downgrade()
             migration.downgrade()
             parameters["trip"] = uuid.UUID(first["id"])
             db.execute(
@@ -150,6 +158,8 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
                 )
             ).one()
             migration.upgrade()
+            occurrence_scope.upgrade()
+            attachment_scope.upgrade()
         event = db.scalar(select(DeliveryException))
         assert (
             event.id,
