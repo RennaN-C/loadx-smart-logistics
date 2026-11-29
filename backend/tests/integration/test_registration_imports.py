@@ -460,6 +460,7 @@ def test_database_rejects_inconsistent_results(session_factory, mutation):
     actor = user_in_db(session_factory)
     with session_factory() as db:
         row = RegistrationImport(
+            organization_id=LEGACY_ORGANIZATION_ID,
             id=uuid.uuid4(),
             entity_type="products",
             recorded_by=actor,

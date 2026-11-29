@@ -39,6 +39,16 @@ def _run(db, operation):
 
 def _drop_g06(db):
     if "organization_id" in {
+        column["name"] for column in inspect(db.connection()).get_columns("external_commands")
+    }:
+        import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
+    if inspect(db.connection()).has_table("organization_notification_preferences"):
+        import_module("migrations.versions.20261129_0057_scope_notification_preferences").downgrade()
+    if "organization_id" in {
+        column["name"] for column in inspect(db.connection()).get_columns("operational_notifications")
+    }:
+        import_module("migrations.versions.20261129_0056_scope_notifications").downgrade()
+    if "organization_id" in {
         column["name"]
         for column in inspect(db.connection()).get_columns("delivery_evidences")
     }:

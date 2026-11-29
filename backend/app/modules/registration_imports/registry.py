@@ -19,6 +19,7 @@ from app.modules.trucks.service import TruckService
 
 class CreatedRegistration(Protocol):
     id: uuid.UUID
+    organization_id: uuid.UUID
 
 
 @dataclass(frozen=True, slots=True)

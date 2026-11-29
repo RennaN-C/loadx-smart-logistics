@@ -37,6 +37,7 @@ from app.modules.notifications.models import (
 from app.modules.occurrences.models import Occurrence
 from app.modules.orders.models import Order, OrderItem
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.trucks.models import Truck
@@ -127,6 +128,9 @@ def scenario(postgres_engine: Engine) -> Generator[Scenario, None, None]:
         actors["other_driver"] = create_user(
             db, role="DRIVER", driver_id=other_driver.id
         ).id
+        memberships = OrganizationMembershipRepository(db)
+        for actor_id in actors.values():
+            memberships.sync_legacy_membership(db.get(User, actor_id))
         plan_id = trip.load_plan_id
         truck_id = db.get(LoadPlan, plan_id).truck_id
         order_ids = tuple(order.id for order in orders)
@@ -455,6 +459,7 @@ def test_database_enforces_event_identity_independently_of_service(scenario):
         original = db.get(ExternalCommand, receipt.id)
         db.add(
             ExternalCommand(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 integration_id=original.integration_id,
                 event_hash=original.event_hash,
                 fingerprint=original.fingerprint,

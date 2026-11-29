@@ -117,6 +117,14 @@ class UserService:
         ProfileService(self.db).resolve(user, lock=True)
         return user
 
+    def get_organization_actor_for_authorization(
+        self, user_id: uuid.UUID, organization_id: uuid.UUID
+    ) -> User:
+        user = self.get_user_for_authorization(user_id)
+        if not self.organization_memberships.is_active_member(user_id, organization_id):
+            raise UserNotFoundError
+        return user
+
     def lock_account(self, user_id: uuid.UUID) -> User:
         user = self.repository.get_for_update(user_id)
         if user is None:

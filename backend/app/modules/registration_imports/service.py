@@ -82,13 +82,15 @@ class ImportService:
     def __init__(self, db: Session, organization_id: uuid.UUID | None) -> None:
         self.db = db
         self.organization_id = organization_id
-        self.repository = ImportRepository(db)
+        self.repository = ImportRepository(db, organization_id)
 
     def _authorize(self, current_user: User) -> User:
-        # Import history and event keys still use the legacy schema.
+        # Only the legacy operational context can use the import application.
         if self.organization_id != LEGACY_ORGANIZATION_ID:
             raise ImportForbiddenError
-        actor = UserService(self.db).get_user_for_authorization(current_user.id)
+        actor = UserService(self.db).get_organization_actor_for_authorization(
+            current_user.id, self.organization_id
+        )
         if not has_permission(actor, Permission.IMPORTS_MANAGE):
             raise ImportForbiddenError
         return actor
@@ -179,6 +181,7 @@ class ImportService:
             row, claimed = self.repository.claim(
                 RegistrationImport(
                     id=uuid.uuid4(),
+                    organization_id=self.organization_id,
                     entity_type=entity,
                     recorded_by=actor.id,
                     event_id=data.event_id,
@@ -217,6 +220,8 @@ class ImportService:
                 with self.db.begin_nested():
                     for current in parsed.rows:
                         created = adapter.stage(current.data, actor)
+                        if created.organization_id != self.organization_id:
+                            raise RuntimeError("import record organization mismatch")
                         records.append({"line": current.line, "id": str(created.id)})
             except (*DUPLICATE_ERRORS, IntegrityError) as error:
                 field = DUPLICATE_ERRORS.get(type(error))
