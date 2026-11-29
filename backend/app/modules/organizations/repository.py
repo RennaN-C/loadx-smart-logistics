@@ -47,8 +47,8 @@ class OrganizationMembershipRepository:
             )
             self.db.add(membership)
         else:
-            # Transitional mirror only: current authorization still reads User.
-            # Membership status is deliberately not overwritten by user edits.
+            # Keep legacy consumers aligned with the validated context.
+            # User edits preserve the current membership status.
             membership.role = user.role
             membership.custom_profile_id = user.custom_profile_id
             membership.driver_id = user.driver_id

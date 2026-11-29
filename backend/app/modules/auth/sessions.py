@@ -80,21 +80,22 @@ class AuthSessionService:
         trusted_device = None
         if password_only and expected_password_hash is None:
             raise AuthSessionInvalidError
-        if expected_password_hash is not None:
-            user = self.repository.lock_session_user(user_id)
-            if (
-                user is None
-                or not user.active
-                or user.password_hash != expected_password_hash
-            ):
-                raise AuthSessionInvalidError
-            if password_only:
-                trusted_device = self._validate_login_factor(user, trusted_device_token)
+        user = self.repository.lock_session_user(user_id)
+        if user is None or (
+            expected_password_hash is not None
+            and (not user.active or user.password_hash != expected_password_hash)
+        ):
+            raise AuthSessionInvalidError
         organization_context = self.organization_contexts.resolve(
             user_id, LEGACY_ORGANIZATION_ID
         )
-        if organization_context is None:
+        if (
+            organization_context is None
+            or not organization_context.matches_legacy_authorization(user)
+        ):
             raise AuthSessionInvalidError
+        if password_only:
+            trusted_device = self._validate_login_factor(user, trusted_device_token)
 
         now = self.now_provider()
         token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
@@ -166,7 +167,10 @@ class AuthSessionService:
         organization_context = self.organization_contexts.resolve(
             user.id, auth_session.active_organization_id
         )
-        if organization_context is None:
+        if (
+            organization_context is None
+            or not organization_context.matches_legacy_authorization(user)
+        ):
             self.repository.revoke(auth_session, now)
             self.db.commit()
             emit_security_event(

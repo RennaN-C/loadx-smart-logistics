@@ -82,15 +82,18 @@ def get_current_user(
     current_session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
-    if current_session.user.role == "CUSTOM":
+    context = current_session.organization_context
+    user = current_session.user
+    if context.role == "CUSTOM":
         from app.modules.users.service import UserService
 
-        user = UserService(db).get_user_for_authorization(current_session.user.id)
+        user = UserService(db).get_user_for_authorization(context.user_id)
         db.refresh(current_session.auth_session)
         if current_session.auth_session.revoked_at is not None:
             raise ApiError(401, "AUTH_INVALID_TOKEN", INVALID_SESSION_MESSAGE)
-        return user
-    return current_session.user
+    if not user.active or not context.matches_legacy_authorization(user):
+        raise ApiError(401, "AUTH_INVALID_TOKEN", INVALID_SESSION_MESSAGE)
+    return user
 
 
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:

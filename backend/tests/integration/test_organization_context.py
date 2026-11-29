@@ -6,6 +6,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 from sqlalchemy import text
 
+from app.core.config import settings
 from app.modules.access_profiles.models import AccessProfile
 from app.modules.auth.sessions import AuthSessionInvalidError, AuthSessionService
 from app.modules.drivers.models import Driver
@@ -199,3 +200,66 @@ def test_user_without_membership_has_no_context(session_factory):
             OrganizationContextService(db).resolve(uuid.uuid4(), LEGACY_ORGANIZATION_ID)
             is None
         )
+
+
+@pytest.mark.parametrize("stale_source", ["membership", "global_user"])
+def test_role_disagreement_revokes_session_and_blocks_operational_authorization(
+    client, session_factory, stale_source
+):
+    with session_factory() as db:
+        user, membership = _actor(db)
+        _other_membership(db, user.id)
+        user_id = user.id
+        sessions = AuthSessionService(db)
+        issued = sessions.create_session(user_id)
+        headers = {"Cookie": f"{settings.session_cookie_name}={issued.token}"}
+
+        active_source = user if stale_source == "membership" else membership
+        active_source.role = "ADMIN"
+        db.commit()
+
+        response = client.get("/api/v1/access-profiles/permissions", headers=headers)
+        assert response.status_code == 401
+        assert response.json()["code"] == "AUTH_INVALID_TOKEN"
+        db.refresh(issued.auth_session)
+        assert issued.auth_session.revoked_at is not None
+        with pytest.raises(AuthSessionInvalidError):
+            sessions.create_session(user_id)
+
+
+def test_custom_profile_disagreement_refuses_session_even_when_roles_match(
+    session_factory,
+):
+    with session_factory() as db:
+        user, membership = _actor(db)
+        first = AccessProfile(name="Perfil A", name_key="perfil a", description="")
+        second = AccessProfile(name="Perfil B", name_key="perfil b", description="")
+        db.add_all([first, second])
+        db.flush()
+        user.role = membership.role = "CUSTOM"
+        user.custom_profile_id = first.id
+        membership.custom_profile_id = second.id
+        db.flush()
+
+        with pytest.raises(AuthSessionInvalidError):
+            AuthSessionService(db).create_session(user.id)
+
+
+def test_driver_disagreement_refuses_session_even_when_roles_match(session_factory):
+    with session_factory() as db:
+        user, membership = _actor(db)
+        driver = Driver(
+            organization_id=LEGACY_ORGANIZATION_ID,
+            name="Motorista fictício",
+            document="00000000000",
+            phone="11900000000",
+            license_number="00000000000",
+        )
+        db.add(driver)
+        db.flush()
+        user.role = membership.role = "DRIVER"
+        membership.driver_id = driver.id
+        db.flush()
+
+        with pytest.raises(AuthSessionInvalidError):
+            AuthSessionService(db).create_session(user.id)

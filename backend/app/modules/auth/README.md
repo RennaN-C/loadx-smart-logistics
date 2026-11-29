@@ -287,10 +287,9 @@ enviar o contexto por header ou payload.
 nesta fase. Sessões sem contexto ou com outra organização são revogadas na
 resolução; contas sem membership legada ativa não recebem nova sessão.
 
-O contexto ainda não é exposto como seletor/troca de empresa e não substitui
-`User.role` na autorização. O produto continua single-tenant até concluir
-organization_id, FKs compostas, filtros explícitos e testes de isolamento em
-todos os módulos.
+O produto continua single-tenant. O seletor e a troca de empresa dependem de
+`organization_id`, FKs compostas, filtros explícitos e testes de isolamento
+em todos os módulos.
 
 ## Contexto organizacional interno
 
@@ -299,5 +298,12 @@ organizações. A resolução anexa `ResolvedOrganizationContext` imutável ao o
 interno `ResolvedAuthSession`, com os dados atuais da membership persistida.
 Contexto inexistente, membership/organização inativa ou organização não legada
 mantêm as recusas e revogações de sessão existentes. Cabeçalho, query e body não
-escolhem esse contexto. Nenhum DTO público, cookie, MFA ou permissão operacional
-é alterado; o RBAC contextual completo e a troca permanecem pendentes de #441.
+escolhem esse contexto.
+
+`CONFIRMADO` (#441): emissão e resolução exigem correspondência entre papel,
+perfil e motorista da membership validada e os campos de compatibilidade de
+`User` ainda consumidos por serviços legados. Divergência recusa a emissão e
+revoga a sessão apresentada. A dependência HTTP escolhe a resolução de perfil
+personalizado pelo papel da membership, relê o perfil sob os locks existentes
+e valida a identidade devolvida antes de entregar o ator à rota. Os DTOs,
+cookies e requisitos de MFA seguem o contrato vigente.
