@@ -72,3 +72,5 @@ PostgreSQL exclusivo TEST_DATABASE_URL: `python -m pytest
  tests/unit/test_registration_import_csv.py tests/integration/test_registration_imports.py
  tests/integration/test_openapi.py`.
 Frontend: `npm test -- --run src/features/registration-imports`.
+
+CONFIRMADO na candidata 20261129_0058: recibos e resultados de importacao persistem organization_id, vinculo do ator e propriedade dos UUIDs de resultado. A organizacao operacional B continua bloqueada ate homologacao.

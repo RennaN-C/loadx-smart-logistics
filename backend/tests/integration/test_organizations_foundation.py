@@ -336,7 +336,9 @@ def test_organization_migration_backfills_legacy_profile_users_and_sessions(
         import_module("migrations.versions.20261129_0054_scope_status_history"),
         import_module("migrations.versions.20261129_0055_scope_delivery_evidences"),
         import_module("migrations.versions.20261129_0056_scope_notifications"),
-        import_module("migrations.versions.20261129_0057_scope_notification_preferences"),
+        import_module(
+            "migrations.versions.20261129_0057_scope_notification_preferences"
+        ),
         import_module("migrations.versions.20261129_0058_scope_ingress"),
     ]
     now = datetime.now(UTC)

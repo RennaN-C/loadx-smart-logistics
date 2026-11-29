@@ -163,7 +163,7 @@ def test_import_results_reject_a_foreign_record_id_in_postgresql(session_factory
         row, _ = repository.claim(receipt)
 
         with (
-            pytest.raises(IntegrityError, match="organization_records"),
+            pytest.raises(IntegrityError, match="result ownership cannot be proven"),
             db.begin_nested(),
         ):
             row.status = "COMPLETED"
