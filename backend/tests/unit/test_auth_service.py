@@ -40,21 +40,19 @@ SQLITE_TABLES = (
 def make_user_create(
     active: bool = True,
     email: str = "admin@example.test",
+    role: str = "ADMIN",
 ) -> UserCreate:
     return UserCreate(
         name="Admin Local",
         email=email,
         password="senha-local-segura",
-        role="ADMIN",
+        role=role,
         active=active,
     )
 
 
 def test_login_returns_opaque_session_for_active_user(db_session: Session) -> None:
-    UserService(db_session).create_user(make_user_create())
-    user = db_session.query(User).one()
-    user.role = "CHECKER"
-    db_session.commit()
+    UserService(db_session).create_user(make_user_create(role="CHECKER"))
     service = AuthService(db_session)
 
     result = service.login(
