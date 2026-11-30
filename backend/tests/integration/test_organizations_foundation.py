@@ -340,6 +340,7 @@ def test_organization_migration_backfills_legacy_profile_users_and_sessions(
             "migrations.versions.20261129_0057_scope_notification_preferences"
         ),
         import_module("migrations.versions.20261129_0058_scope_ingress"),
+        import_module("migrations.versions.20261129_0059_scope_audit_events"),
     ]
     now = datetime.now(UTC)
     user_id = uuid.uuid4()

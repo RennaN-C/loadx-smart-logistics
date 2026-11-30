@@ -76,6 +76,9 @@ class StatusHistoryRepository:
         return status_history
 
     def add_audit_event(self, audit_event: AuditEvent) -> AuditEvent:
+        if audit_event.organization_id not in (None, self.organization_id):
+            raise ValueError("Audit event belongs to a different organization")
+        audit_event.organization_id = self.organization_id
         self.db.add(audit_event)
         self.db.flush()
         self.db.refresh(audit_event)
@@ -135,10 +138,7 @@ class StatusHistoryRepository:
                 )
             statements.append(status_statement)
 
-        if (
-            self.organization_id == LEGACY_ORGANIZATION_ID
-            and event_type != "STATUS_CHANGED"
-        ):
+        if event_type != "STATUS_CHANGED":
             audit_statement = (
                 select(
                     AuditEvent.id.label("id"),
@@ -154,6 +154,7 @@ class StatusHistoryRepository:
                 )
                 .select_from(AuditEvent)
                 .join(User, User.id == AuditEvent.actor_id)
+                .where(AuditEvent.organization_id == self.organization_id)
             )
             if exclude_company:
                 audit_statement = audit_statement.where(

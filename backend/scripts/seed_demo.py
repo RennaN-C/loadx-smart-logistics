@@ -201,7 +201,11 @@ def seed_database(db: Session) -> dict[str, int]:
         pair = orders[index * 2 : index * 2 + 2]
         plan = db.scalar(
             select(LoadPlan)
-            .join(LoadPlanOrder)
+            .join(
+                LoadPlanOrder,
+                (LoadPlanOrder.load_plan_id == LoadPlan.id)
+                & (LoadPlanOrder.organization_id == LoadPlan.organization_id),
+            )
             .where(
                 LoadPlanOrder.order_id == pair[0].id,
             )

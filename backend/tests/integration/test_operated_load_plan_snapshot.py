@@ -266,6 +266,16 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
         )
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).downgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0055_scope_delivery_evidences"
             ).downgrade()
             import_module(
@@ -319,6 +329,16 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             ).upgrade()
             import_module(
                 "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).upgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
             ).upgrade()
         assert (
             db.scalar(

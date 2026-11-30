@@ -3,6 +3,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from app.integrations.whatsapp import mock_whatsapp_provider
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
 
@@ -103,6 +104,8 @@ def test_complete_v1_flow(client: TestClient, session_factory) -> None:
             active=True,
         )
         db.add(driver_user)
+        db.flush()
+        OrganizationMembershipRepository(db).sync_legacy_membership(driver_user)
         db.commit()
 
     order_response = client.post(

@@ -206,7 +206,9 @@ class InboxService:
                 sorted(data.items, key=lambda item: item.category),
             )
             if changed:
-                AuditService(self.db).stage_administrative_event(
+                AuditService(
+                    self.db, organization_id=self.organization_id
+                ).stage_administrative_event(
                     AuditEventCreate(
                         event_type="USER_UPDATED",
                         entity_type="USER",

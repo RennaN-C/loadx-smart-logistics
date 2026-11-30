@@ -246,7 +246,9 @@ class ImportService:
         result.errors = [error.model_dump() for error in parsed.errors]
         result.records = records
         self.db.flush()
-        AuditService(self.db).stage_administrative_event(
+        AuditService(
+            self.db, organization_id=self.organization_id
+        ).stage_administrative_event(
             AuditEventCreate(
                 event_type=f"IMPORT_{result.status}",
                 entity_type="REGISTRATION_IMPORT",

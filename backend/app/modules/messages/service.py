@@ -20,6 +20,8 @@ from app.modules.deliveries.service import (
 )
 from app.modules.drivers.repository import DriverRepository
 from app.modules.messages.schemas import MessageInterpretResponse
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
 
@@ -81,6 +83,7 @@ class ControlledMessageService:
         self.interpreter = MessageInterpreterService()
         self.driver_repository = DriverRepository(db)
         self.user_repository = UserRepository(db)
+        self.organization_memberships = OrganizationMembershipRepository(db)
         self.delivery_reference_service = DeliveryReferenceService(db)
         self.trip_service = TripService(db)
 
@@ -109,6 +112,14 @@ class ControlledMessageService:
                 driver_phone,
                 interpreted,
                 "Motorista sem usuário ativo vinculado.",
+            )
+        if not self.organization_memberships.is_active_member(
+            user.id, LEGACY_ORGANIZATION_ID
+        ):
+            return self._respond(
+                driver_phone,
+                interpreted,
+                "Motorista sem vínculo ativo com a organização.",
             )
         trip = self.delivery_reference_service.get_active_trip_for_driver(driver.id)
         if trip is None:

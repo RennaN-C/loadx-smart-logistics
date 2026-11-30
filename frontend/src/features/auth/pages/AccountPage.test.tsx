@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../../app/App";
 import { ApiError } from "../../../types/api";
-import { getCurrentUser } from "../api/authApi";
+import { getCurrentUser, getOrganizations } from "../api/authApi";
 import { changeOwnPassword, listOwnSessions, revokeOtherSessions, revokeOwnSession, updateOwnProfile, type OwnSession } from "../api/accountApi";
 import type { Role } from "../types";
 vi.mock("../../notifications/api/notificationsApi", () => ({
@@ -19,7 +19,7 @@ vi.mock("../api/trustedDevicesApi");
 vi.mock("../../dashboard/pages/DashboardPage", () => ({ DashboardPage: () => <h1>Início da operação</h1> }));
 const USER = { id: "u1", name: "Conta Fictícia", email: "conta@example.test", role: "ADMIN" as Role, active: true, createdAt: "2026-10-10T00:00:00Z" };
 const SESSION: OwnSession = { id: "session-current", current: true, created_at: "2026-10-10T00:00:00Z", last_seen_at: "2026-10-10T00:01:00Z", idle_expires_at: "2026-10-10T00:31:00Z", absolute_expires_at: "2026-10-10T08:00:00Z" };
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(listTrustedDevices).mockResolvedValue({ enabled: false, lifetime_days: 30, items: [] }); vi.mocked(getMfaStatus).mockResolvedValue({ enabled: true, required: true }); window.history.replaceState({}, "", "/account"); vi.mocked(getCurrentUser).mockResolvedValue(USER); vi.mocked(listOwnSessions).mockResolvedValue([SESSION, { ...SESSION, id: "session-other", current: false }]); });
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy", organizations: [{ id: "legacy", displayName: "Empresa fictícia", role: "ADMIN" }] }); vi.mocked(listTrustedDevices).mockResolvedValue({ enabled: false, lifetime_days: 30, items: [] }); vi.mocked(getMfaStatus).mockResolvedValue({ enabled: true, required: true }); window.history.replaceState({}, "", "/account"); vi.mocked(getCurrentUser).mockResolvedValue(USER); vi.mocked(listOwnSessions).mockResolvedValue([SESSION, { ...SESSION, id: "session-other", current: false }]); });
 async function show(tab = "data") { window.history.replaceState({}, "", `/account?tab=${tab}`); render(<App />); await screen.findByRole("heading", { name: "Meu perfil", level: 1 }); await screen.findByRole("heading", { name: "Sessão atual", hidden: true }); }
 function fillPassword(confirm = "Nova-senha-ficticia-2026") {
   fireEvent.click(screen.getByRole("tab", { name: "Segurança e MFA" }));
@@ -52,7 +52,8 @@ describe("OC92 Meu perfil", () => {
     expect(screen.getByRole("heading", { name: "Sessão atual" })).toBeInTheDocument();
   });
   it.each<Role>(["ADMIN", "LOGISTICS_MANAGER", "CHECKER", "DRIVER"])("%s acessa sua conta por URL e menu sem novos privilégios", async (role) => {
-    vi.mocked(getCurrentUser).mockResolvedValue({ ...USER, role }); await show();
+    vi.mocked(getCurrentUser).mockResolvedValue({ ...USER, role });
+    vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy", organizations: [{ id: "legacy", displayName: "Empresa fictícia", role }] }); await show();
     fireEvent.click(screen.getByRole("tab", { name: "Preferências" }));
     expect(screen.getByRole("radio", { name: /Automático/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Nome")).toHaveValue(USER.name);

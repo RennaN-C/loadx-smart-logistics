@@ -86,7 +86,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setState({ status: "unauthenticated", user: null, accountNotice, organizations: [], activeOrganizationId: null, organizationSelectionRequired: false });
       return;
     }
-    setState((current) => ({ ...current, status: "loading", user }));
+    // Revalidating context must preserve the mounted profile editor and its feedback.
+    // An MFA completion stays unauthenticated until the context is resolved.
+    setState((current) => current.status === "authenticated"
+      ? { ...current, user }
+      : { ...current, status: "loading", user: null });
     void getOrganizations().then((context) => {
       setState({ status: "authenticated", user, accountNotice,
         organizations: context.organizations, activeOrganizationId: context.activeOrganizationId,

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getIntegrationHealth } from "../features/settings/api/integrationHealthApi";
-import { getCurrentUser, login, logout } from "../features/auth/api/authApi";
+import { getCurrentUser, getOrganizations, login, logout } from "../features/auth/api/authApi";
 import type { AuthenticatedUser, Role } from "../features/auth/types";
 import { notifyIfSessionInvalidated } from "../services/api";
 import { ApiError } from "../types/api";
@@ -31,7 +31,7 @@ const USER: AuthenticatedUser = {
 const OTHER_ROLES: Role[] = ["LOGISTICS_MANAGER", "CHECKER", "DRIVER"];
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  vi.resetAllMocks(); vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy", organizations: [{ id: "legacy", displayName: "Empresa fictícia", role: "ADMIN" }] });
   window.history.replaceState({}, "", "/settings");
   vi.mocked(getCurrentUser).mockResolvedValue(USER);
   vi.mocked(logout).mockResolvedValue(undefined);
@@ -55,6 +55,7 @@ describe("OC85: navegação e autorização na aplicação", () => {
 
   it.each(OTHER_ROLES)("%s não vê Configurações e recebe acesso negado ao usar endereço direto", async (role) => {
     vi.mocked(getCurrentUser).mockResolvedValue({ ...USER, role });
+    vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy", organizations: [{ id: "legacy", displayName: "Empresa fictícia", role }] });
     render(<App />);
     await screen.findByRole("heading", { name: "Acesso negado" });
     expect(screen.getByRole("alert")).toHaveTextContent("somente para administradores ativos");
