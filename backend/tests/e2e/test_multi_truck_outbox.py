@@ -8,7 +8,7 @@ from threading import Event
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import func, select, text, update
+from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from app.integrations.outbox import MockOutboxTransport, PermanentDeliveryError
@@ -268,7 +268,14 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
     with session_factory() as db:
         event_id = db.scalar(
             select(OutboxEvent.id)
-            .join(OperationalNotification)
+            .join(
+                OperationalNotification,
+                and_(
+                    OutboxEvent.notification_id == OperationalNotification.id,
+                    OutboxEvent.organization_id
+                    == OperationalNotification.organization_id,
+                ),
+            )
             .where(
                 OperationalNotification.occurrence_id
                 == uuid.UUID(occurrence.json()["id"])
@@ -315,7 +322,15 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
         tenant_events = import_module(
             "migrations.versions.20261128_0051_scope_delivery_trip_events"
         )
+        newer_revisions = (
+            "20261129_0056_scope_notifications",
+            "20261129_0057_scope_notification_preferences",
+            "20261129_0058_scope_ingress",
+            "20261129_0059_scope_audit_events",
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            for revision in reversed(newer_revisions):
+                import_module(f"migrations.versions.{revision}").downgrade()
             import_module(
                 "migrations.versions.20261129_0055_scope_delivery_evidences"
             ).downgrade()
@@ -354,12 +369,14 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
             import_module(
                 "migrations.versions.20261129_0055_scope_delivery_evidences"
             ).upgrade()
+            for revision in newer_revisions:
+                import_module(f"migrations.versions.{revision}").upgrade()
         db.commit()
     assert rows(session_factory, *models) == before
     with session_factory() as db:
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261129_0055"
+            == "20261129_0059"
         )
         assert (
             db.scalar(text("SELECT to_regclass('public.outbox_events')"))
