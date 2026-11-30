@@ -49,3 +49,5 @@ LOAD_DISTRIBUTION_PART já persistidos pela OC87. Permissão efetiva reservada
 loadx.audit.read não muda. Order registra somente uma transição de primeiro
 início e uma de conclusão agregada; Trips/Deliveries têm históricos independentes.
 Não há mecanismo paralelo de auditoria nem IDs de domínio em logs operacionais.
+
+CONFIRMADO na candidata 20261129_0059: auditoria administrativa persiste ownership organizacional, filtra a consulta pela organizacao ativa e rejeita entidade ou ator de outra empresa no PostgreSQL.

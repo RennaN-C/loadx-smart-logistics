@@ -249,7 +249,9 @@ class OutboxService:
             # Adopted legacy attempts use generation 0; skip re-adoption on manual retry.
             if event.generation == 0:
                 event.generation = 1
-            AuditService(self.db).stage_administrative_event(
+            AuditService(
+                self.db, organization_id=event.organization_id
+            ).stage_administrative_event(
                 AuditEventCreate(
                     event_type="OUTBOX_REPROCESSED",
                     entity_type="OUTBOX_EVENT",
