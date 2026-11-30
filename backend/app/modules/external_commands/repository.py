@@ -9,8 +9,9 @@ from app.modules.external_commands.models import ExternalCommand
 
 
 class ExternalCommandRepository:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID) -> None:
         self.db = db
+        self.organization_id = organization_id
 
     def claim(
         self,
@@ -27,6 +28,7 @@ class ExternalCommandRepository:
             insert(ExternalCommand)
             .values(
                 id=uuid.uuid4(),
+                organization_id=self.organization_id,
                 integration_id=integration_id,
                 event_hash=event_hash,
                 fingerprint=fingerprint,
@@ -34,11 +36,14 @@ class ExternalCommandRepository:
                 command=command,
                 expires_at=expires_at,
             )
-            .on_conflict_do_nothing(index_elements=["integration_id", "event_hash"])
+            .on_conflict_do_nothing(
+                index_elements=["organization_id", "integration_id", "event_hash"]
+            )
             .returning(ExternalCommand.id)
         )
         row = self.db.scalar(
             select(ExternalCommand).where(
+                ExternalCommand.organization_id == self.organization_id,
                 ExternalCommand.integration_id == integration_id,
                 ExternalCommand.event_hash == event_hash,
             )

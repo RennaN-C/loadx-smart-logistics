@@ -1,5 +1,15 @@
 # Evidências de entrega — OC80
 
+`CONFIRMADO` na candidata `20261129_0055`: evidência, entrega e recibo devem
+pertencer à organização da sessão. O banco valida que o recibo registrou a
+conclusão daquela entrega e exige membership do autor e do revogador. A
+idempotência é `(organization_id, recorded_by, event_id)`.
+
+Objetos históricos continuam com o UUID original. Para novos uploads,
+`storage_key` usa um namespace da organização, sem mudar o payload. O downgrade
+recusa chaves novas, pois o código antigo procuraria o arquivo pelo ID público.
+`RISCO IDENTIFICADO`: retirar a API antiga antes de liberar novos uploads.
+
 `CONFIRMADO`: contrato aditivo da Issue #123. Comprovante OC78 mantém schema/id
 e conclusão auditada. Decisão proposta na [ADR-027](../../../../docs/decisions/ADR-027-evidencias-de-entrega.md).
 

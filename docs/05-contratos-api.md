@@ -12,6 +12,13 @@ operacional de múltiplas partes depende da OC90; uma só parte usa o fluxo atua
 
 ## OC88 — otimização automática multi-caminhão
 
+`CONFIRMADO` (G05-C / #476): idempotência e recuperação são contextualizadas pela
+organização autenticada, além do ator e da chave. O cliente não escolhe o escopo
+por body, query ou header. Os contratos HTTP existentes, códigos de conflito,
+replay do estado atual e limite público de 200 volumes permanecem vigentes.
+A segunda organização operacional continua bloqueada até o isolamento integral;
+a FK composta para o resultado de distribuição será concluída em G06.
+
 `CONFIRMADO`: `POST /api/v1/load-distributions/optimize` é operação protegida
 para `ADMIN` e `LOGISTICS_MANAGER`; `CHECKER` e `DRIVER` não podem criar
 propostas automáticas. O endpoint recebe
@@ -909,6 +916,18 @@ recebe conflito. UUIDs de sessão/item são imutáveis; não há migration.
 
 ## Viagens e entregas
 
+`CONFIRMADO`: G07-A (#491), em preparação local, preserva paths/payloads e
+permissões. A organização usada nas rotas de viagens/entregas vem da sessão
+validada no backend; `organization_id` de body não integra o contrato e
+cabeçalhos/query não concedem acesso. Viagem ou entrega de outra organização
+é tratada como não encontrada. O serviço permanece restrito à organização
+legada até concluir os demais grupos e identidade contextual.
+
+`CONFIRMADO` na candidata G07-B: `GET /deliveries` usa a organização da mesma
+sessão para recortar itens, status e total paginado. A entrega persiste o escopo
+e exige viagem, pedido e parte opcional da organização, preservando payload e
+regras de visibilidade do motorista.
+
 `CONFIRMADO` (OC65): `POST /trips` e a transição efetiva para `IN_ROUTE` em
 `PATCH /trips/{id}/status` retornam HTTP `409` com código estável
 `DRIVER_OPERATION_CONFLICT` quando outra viagem `SCHEDULED` ou `IN_ROUTE`
@@ -1533,6 +1552,19 @@ e-mail/vínculo únicos, política de senha, auditoria e revogação transaciona
 sessões. DRIVER pode existir sem vínculo conforme API atual; sem vínculo ativo
 não acessa viagens próprias. UI informa esse limite e não cria exigência adicional.
 
+
+## v1.4.0 — Sessão organizacional
+
+`CONFIRMADO` (#441): os endpoints de sessão organizacional usam cookie e
+retornam `{active_organization_id, organizations: [{id, display_name, role}]}`.
+`GET /api/v1/auth/organizations` lista memberships ativas de organizações
+elegíveis. `POST /api/v1/auth/organizations/switch` exige Origin/CSRF e recebe
+`{organization_id}`. Em `200`, substitui o cookie HttpOnly e devolve o novo
+`X-CSRF-Token`. A sessão anterior é revogada na mesma transação da emissão e o
+novo vencimento absoluto preserva o prazo anterior. Ambas as respostas usam
+`Cache-Control: no-store`. Destino indisponível recebe `403` com código
+`AUTH_ORGANIZATION_UNAVAILABLE`. A política atual torna apenas a organização
+legada elegível.
 
 ## OC112 — Perfis e permissões efetivas
 

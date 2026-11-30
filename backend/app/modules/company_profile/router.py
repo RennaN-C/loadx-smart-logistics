@@ -4,8 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.company_profile.models import CompanyProfile
 from app.modules.company_profile.schemas import CompanyProfileInput, CompanyProfileRead
 from app.modules.company_profile.service import CompanyProfileService
@@ -19,7 +18,9 @@ router = APIRouter(
 Admin = Annotated[User, Depends(require_permission("loadx.settings.manage"))]
 
 
-def get_service(db: Annotated[Session, Depends(get_db)]) -> CompanyProfileService:
+def get_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> CompanyProfileService:
     return CompanyProfileService(db)
 
 

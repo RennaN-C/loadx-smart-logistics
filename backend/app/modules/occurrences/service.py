@@ -2,6 +2,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.deliveries.service import (
     TripAccessForbiddenError,
@@ -41,12 +42,14 @@ class OccurrenceService:
         self,
         db: Session,
         *,
+        organization_id: uuid.UUID | None = None,
         notification_service: OperationalNotificationService | None = None,
     ) -> None:
+        organization_id = organization_id_for(db, organization_id)
         self.db = db
-        self.repository = OccurrenceRepository(db)
-        self.trip_service = TripService(db)
-        self.delivery_reference_service = DeliveryReferenceService(db)
+        self.repository = OccurrenceRepository(db, organization_id)
+        self.trip_service = TripService(db, organization_id=organization_id)
+        self.delivery_reference_service = DeliveryReferenceService(db, organization_id)
         self.driver_service = DriverService(db)
         self.notification_service = (
             notification_service or OperationalNotificationService()
@@ -80,7 +83,9 @@ class OccurrenceService:
             if delivery.trip_id != data.trip_id:
                 raise OccurrenceDeliveryTripMismatchError
 
-        occurrence = Occurrence(**data.model_dump())
+        occurrence = Occurrence(
+            organization_id=trip.organization_id, **data.model_dump()
+        )
         try:
             occurrence = self.repository.add(occurrence)
             self.notification_service.stage(

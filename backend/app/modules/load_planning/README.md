@@ -177,6 +177,30 @@ somente para o ator e com a mesma permissão create. Não cria nada.
 Migration 20261023_0035 → 20261021_0034; downgrade recusa registros existentes.
 Sem alteração de regras físicas, RBAC efetivo, MFA ou OC90/OC94.
 
+### G05-C — contexto da recuperação (#476)
+
+`CONFIRMADO` na expansão: a API escreve `organization_id` explicitamente. O
+schema aceita a escrita da API antiga pelo default legado, limitado por `CHECK`
+e pela FK composta de membership. A PK permanece `(user_id, request_key)`.
+A API em expansão adquire o advisory lock legado e depois o lock com organização,
+ator e chave na mesma conexão. Os locks permanecem durante o cálculo sem uma
+transação aberta. O contexto HTTP vem da sessão validada.
+
+Antes do replay, os planos, pedidos e proveniência do resultado são conferidos
+contra o escopo. O estado atual da distribuição, inclusive cancelada, permanece
+recuperável. Não há novo cálculo no replay, TTL nem registro pendente confirmado.
+
+`RISCO IDENTIFICADO`: a FK composta da distribuição depende de G06. Até concluir
+G06–G11, a autenticação permanece restrita à organização legada; otimização e
+recuperação também recusam contexto operacional não legado no service. A expansão
+`20261126_0045` sucede `20261115_0044`. A contração deve suceder a retirada de
+todas as instâncias da API que usam somente o lock legado.
+
+`CONFIRMADO` na contração `20261126_0046`: a PK usa organização, ator e chave,
+com `organization_id` obrigatório em cada escrita. Somente o lock contextual é
+adquirido. A API de expansão respeita esse mesmo lock durante sua substituição.
+A consulta por chave usa exclusivamente a organização da sessão.
+
 ## Situação logística na recuperação — #255
 
 `CONFIRMADO`: `GET /load-plans` aceita `operation_scope=all|ongoing|completed`

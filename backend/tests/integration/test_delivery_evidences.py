@@ -2,12 +2,15 @@ import json
 import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from importlib import import_module
 from threading import Barrier
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -20,6 +23,9 @@ from app.modules.deliveries.evidence_schemas import DeliveryEvidenceCreate
 from app.modules.deliveries.evidence_service import DeliveryEvidenceService
 from app.modules.deliveries.models import Delivery
 from app.modules.deliveries.service import TripService
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.status_history.models import StatusHistory
+from app.modules.status_history.repository import StatusHistoryRepository
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
 from tests.integration.test_external_commands import (
@@ -436,10 +442,12 @@ def test_missing_or_tampered_blob_fails_closed(evidence_scenario):
     s = evidence_scenario
     created = register(s).json()
     key = uuid.UUID(created["id"])
-    s.storage.objects[key] = b"tampered"
+    private_key = uuid.uuid5(LEGACY_ORGANIZATION_ID, f"loadx:evidence:{key}")
+    assert key not in s.storage.objects and private_key in s.storage.objects
+    s.storage.objects[private_key] = b"tampered"
     path = f"{s.path}/{key}/content"
     assert s.client.get(path, headers=s.headers()).status_code == 503
-    s.storage.discard(key)
+    s.storage.discard(private_key)
     assert s.client.get(path, headers=s.headers()).status_code == 503
 
 
@@ -475,11 +483,72 @@ def test_database_unique_constraint_does_not_depend_on_memory(evidence_scenario)
             for column in DeliveryEvidence.__table__.columns
             if column.name != "id"
         }
+        values["storage_key"] = uuid.uuid4()
         db.add(DeliveryEvidence(**values))
-        with pytest.raises(IntegrityError):
+        with pytest.raises(IntegrityError) as violation:
             db.commit()
+        assert (
+            violation.value.orig.diag.constraint_name
+            == "uq_delivery_evidences__recorded_by_event_id"
+        )
         db.rollback()
     assert evidence_count(s) == 1
+
+
+def test_evidence_requires_exact_receipt_and_retains_historical_bytes(
+    evidence_scenario,
+):
+    s = evidence_scenario
+    evidence_id = uuid.UUID(register(s).json()["id"])
+    migration = import_module(
+        "migrations.versions.20261129_0055_scope_delivery_evidences"
+    )
+    with s.factory() as db:
+        row = db.get(DeliveryEvidence, evidence_id)
+        private_key = row.storage_key
+        assert private_key != evidence_id
+        approved_blob = s.storage.objects[private_key]
+        wrong_receipt = (
+            StatusHistoryRepository(db)
+            .add(
+                StatusHistory(
+                    entity_type="ORDER",
+                    entity_id=db.get(Delivery, row.delivery_id).order_id,
+                    new_status="DELIVERED",
+                )
+            )
+            .id
+        )
+        with pytest.raises(IntegrityError) as rejected, db.begin_nested():
+            db.execute(
+                text("UPDATE delivery_evidences SET receipt_id=:receipt WHERE id=:id"),
+                {"receipt": wrong_receipt, "id": evidence_id},
+            )
+        assert (
+            rejected.value.orig.diag.constraint_name
+            == "fk_delivery_evidences__exact_receipt"
+        )
+        with (
+            pytest.raises(DBAPIError, match="Evidence downgrade refused"),
+            db.begin_nested(),
+            Operations.context(MigrationContext.configure(db.connection())),
+        ):
+            migration.downgrade()
+        db.execute(
+            text("UPDATE delivery_evidences SET storage_key=id WHERE id=:id"),
+            {"id": evidence_id},
+        )
+        with Operations.context(MigrationContext.configure(db.connection())):
+            migration.downgrade()
+            migration.upgrade()
+        db.refresh(row)
+        assert row.storage_key == evidence_id
+        db.execute(delete(StatusHistory).where(StatusHistory.id == wrong_receipt))
+        db.commit()
+    s.storage.objects[evidence_id] = s.storage.objects.pop(private_key)
+    downloaded = s.client.get(f"{s.path}/{evidence_id}/content", headers=s.headers())
+    assert downloaded.status_code == 200
+    assert downloaded.content == approved_blob
 
 
 def test_openapi_contract_is_additive_and_excludes_client_identity():

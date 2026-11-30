@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Annotated, TypeVar
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -9,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.modules.auth.account_service import (
     AccountService,
     OwnPasswordInvalidError,
@@ -17,14 +17,19 @@ from app.modules.auth.account_service import (
 )
 from app.modules.auth.dependencies import (
     CSRF_HEADER_NAME,
+    INVALID_SESSION_MESSAGE,
     get_auth_service,
+    get_auth_session_service,
     get_current_session,
     get_current_user,
+    get_organization_db,
 )
 from app.modules.auth.identity_service import MfaChallengeResult
 from app.modules.auth.schemas import (
     AuthLogin,
     MfaChallengeRead,
+    OrganizationSessionRead,
+    OrganizationSessionSwitch,
     OwnPasswordChange,
     OwnProfileUpdate,
     OwnSessionRead,
@@ -33,7 +38,13 @@ from app.modules.auth.service import (
     AuthInvalidCredentialsError,
     AuthService,
 )
-from app.modules.auth.sessions import AuthSessionInvalidError, ResolvedAuthSession
+from app.modules.auth.sessions import (
+    AuthOrganizationUnavailableError,
+    AuthSessionInactiveUserError,
+    AuthSessionInvalidError,
+    AuthSessionService,
+    ResolvedAuthSession,
+)
 from app.modules.auth.throttling import AuthRateLimitedError
 from app.modules.auth.totp import IdentityUnavailableError
 from app.modules.users.models import User
@@ -66,20 +77,11 @@ def login(
         if isinstance(result, MfaChallengeResult):
             clear_session_cookie(response)
             return MfaChallengeRead(**result.__dict__)
-        response.set_cookie(
-            key=settings.session_cookie_name,
-            value=result.session.token,
-            max_age=8 * 60 * 60,
-            path="/",
-            secure=settings.session_cookie_secure,
-            httponly=True,
-            samesite="lax",
-        )
+        set_session_cookie(response, result.session.token, max_age=8 * 60 * 60)
         response.headers[CSRF_HEADER_NAME] = result.session.csrf_token
-        from app.modules.access_profiles.service import ProfileService
-
-        ProfileService(service.user_service.db).resolve(result.user)
-        return result.user
+        return service.user_service.get_organization_actor_for_authorization(
+            result.user.id, result.session.auth_session.active_organization_id
+        )
     except IdentityUnavailableError:
         return error_response(
             503,
@@ -115,6 +117,68 @@ def get_me(
     return current_user
 
 
+@router.get(
+    "/organizations",
+    response_model=OrganizationSessionRead,
+    responses=openapi_error_responses(401, 403, 422),
+)
+def list_organizations(
+    response: Response,
+    current: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+    sessions: Annotated[AuthSessionService, Depends(get_auth_session_service)],
+) -> OrganizationSessionRead:
+    try:
+        result = sessions.list_organizations(current)
+    except AuthOrganizationUnavailableError:
+        raise ApiError(401, "AUTH_INVALID_TOKEN", INVALID_SESSION_MESSAGE) from None
+    response.headers["Cache-Control"] = "no-store"
+    response.headers[CSRF_HEADER_NAME] = current.csrf_token
+    return result
+
+
+@router.post(
+    "/organizations/switch",
+    response_model=OrganizationSessionRead,
+    responses=openapi_error_responses(401, 403, 422),
+)
+def switch_organization(
+    response: Response,
+    data: OrganizationSessionSwitch,
+    current: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+    sessions: Annotated[AuthSessionService, Depends(get_auth_session_service)],
+) -> OrganizationSessionRead:
+    try:
+        issued, result = sessions.switch_organization(current, data.organization_id)
+    except AuthOrganizationUnavailableError:
+        raise ApiError(
+            403, "AUTH_ORGANIZATION_UNAVAILABLE", "Organização indisponível."
+        ) from None
+    except AuthSessionInactiveUserError:
+        raise ApiError(403, "AUTH_USER_INACTIVE", "Usuário inativo.") from None
+    except AuthSessionInvalidError:
+        raise ApiError(401, "AUTH_INVALID_TOKEN", INVALID_SESSION_MESSAGE) from None
+
+    remaining = issued.auth_session.absolute_expires_at - datetime.now(UTC)
+    set_session_cookie(
+        response, issued.token, max_age=max(0, int(remaining.total_seconds()))
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers[CSRF_HEADER_NAME] = issued.csrf_token
+    return result
+
+
+def set_session_cookie(response: Response, token: str, *, max_age: int) -> None:
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=token,
+        max_age=max_age,
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
 @router.post(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -135,7 +199,9 @@ def logout(
     )
 
 
-def get_account_service(db: Annotated[Session, Depends(get_db)]) -> AccountService:
+def get_account_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> AccountService:
     return AccountService(db)
 
 
@@ -197,12 +263,17 @@ def update_me(
     current: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     service: Annotated[AccountService, Depends(get_account_service)],
 ) -> User:
-    return account_operation(
+    updated = account_operation(
         lambda: service.update_profile(
             current,
             data,
             client_ip=request.client.host if request.client else "unknown",
         )
+    )
+    from app.modules.users.service import UserService
+
+    return UserService(service.db).get_organization_actor_for_authorization(
+        updated.id, current.auth_session.active_organization_id
     )
 
 

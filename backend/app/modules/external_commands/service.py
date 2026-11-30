@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.observability import request_id_context
 from app.core.security_events import SecurityEvent, emit_security_event
+from app.database.tenancy import bind_organization
 from app.integrations.external_commands import (
     ExternalActorResolver,
     ExternalAuthenticator,
@@ -139,9 +140,12 @@ class ExternalCommandService:
                 autoflush=False,
                 join_transaction_mode="create_savepoint",
             ) as domain_db:
-                actor = UserService(domain_db).get_user_for_authorization(actor_id)
+                bind_organization(domain_db, integration.organization_id)
+                actor = UserService(domain_db).get_organization_actor_for_authorization(
+                    actor_id, integration.organization_id
+                )
                 self._authorize_actor(domain_db, actor)
-                repository = ExternalCommandRepository(db)
+                repository = ExternalCommandRepository(db, integration.organization_id)
                 row, claimed = repository.claim(
                     integration_id=integration.integration_id,
                     event_hash=hashlib.sha256(envelope.event_id.encode()).hexdigest(),
@@ -164,7 +168,7 @@ class ExternalCommandService:
                             ExternalCommandErrorCode.PROCESSING_FAILED
                         )
                     return ExternalCommandReceipt(id=row.id, duplicate=True)
-                self._execute(domain_db, actor, envelope)
+                self._execute(domain_db, actor, envelope, integration.organization_id)
                 # Services may open another savepoint to read their persisted
                 # result. Release it before writing completion in the outer Session.
                 domain_db.commit()
@@ -193,10 +197,16 @@ class ExternalCommandService:
                 raise ExternalCommandError(ExternalCommandErrorCode.FORBIDDEN)
 
     @staticmethod
-    def _execute(db: Session, actor: User, envelope: ExternalCommandEnvelope) -> None:
+    def _execute(
+        db: Session,
+        actor: User,
+        envelope: ExternalCommandEnvelope,
+        organization_id: uuid.UUID,
+    ) -> None:
         # Domain stages only; the owning transaction dispatches after its commit.
         service = TripService(
             db,
+            organization_id=organization_id,
             notification_service=OperationalNotificationService(
                 get_whatsapp_provider()
             ),
@@ -206,7 +216,9 @@ class ExternalCommandService:
                 envelope.target_id, "IN_ROUTE", current_user=actor
             )
         else:
-            delivery = DeliveryReferenceService(db).get_delivery(envelope.target_id)
+            delivery = DeliveryReferenceService(db, organization_id).get_delivery(
+                envelope.target_id
+            )
             if delivery is None:
                 raise DeliveryNotFoundError
             service.get_trip(delivery.trip_id, current_user=actor)

@@ -26,6 +26,23 @@ class AuthLogin(BaseModel):
         return normalized_value
 
 
+class OrganizationSessionSwitch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    organization_id: uuid.UUID
+
+
+class OrganizationOptionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    display_name: str
+    role: str
+
+
+class OrganizationSessionRead(BaseModel):
+    active_organization_id: uuid.UUID
+    organizations: list[OrganizationOptionRead]
+
+
 class OwnProfileUpdate(BaseModel):
     current_password: str | None = Field(default=None, min_length=1, max_length=128)
     second_factor: str | None = Field(default=None, min_length=6, max_length=64)

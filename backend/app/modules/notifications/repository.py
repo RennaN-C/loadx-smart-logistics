@@ -26,6 +26,7 @@ class OperationalNotificationRepository:
         self,
         *,
         event_type: str,
+        organization_id: uuid.UUID,
         trip_id: uuid.UUID,
         recipient_driver_id: uuid.UUID,
         status_history_id: uuid.UUID | None,
@@ -34,6 +35,7 @@ class OperationalNotificationRepository:
     ) -> tuple[OperationalNotification, bool]:
         values = {
             "event_type": event_type,
+            "organization_id": organization_id,
             "trip_id": trip_id,
             "recipient_driver_id": recipient_driver_id,
             "status_history_id": status_history_id,
@@ -54,6 +56,7 @@ class OperationalNotificationRepository:
         )
         row = self.db.scalar(
             select(OperationalNotification).where(
+                OperationalNotification.organization_id == organization_id,
                 OperationalNotification.event_type == values["event_type"],
                 getattr(OperationalNotification, origin_field) == values[origin_field],
                 OperationalNotification.recipient_driver_id

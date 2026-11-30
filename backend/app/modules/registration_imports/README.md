@@ -21,6 +21,11 @@ precisa atender à validação nativa. Nome não aceita caminho. Não executa c�
 Prefixo /api/v1/registration-imports, ADMIN/LOGISTICS_MANAGER ativos somente.
 Sessão, Origin e CSRF atuais preservados. CHECKER/DRIVER negados.
 
+`CONFIRMADO` no recorte inicial de G11: todas as operações exigem a organização
+legada na sessão validada, inclusive a leitura do histórico. Contexto ausente
+ou de outra organização retorna `AUTH_FORBIDDEN` antes de acessar o histórico,
+que ainda usa a chave legada de idempotência.
+
 | Método | Caminho | Resultado |
 |---|---|---|
 | GET | /{entity_type}/template | CSV privado attachment/nosniff/no-store |
@@ -67,3 +72,5 @@ PostgreSQL exclusivo TEST_DATABASE_URL: `python -m pytest
  tests/unit/test_registration_import_csv.py tests/integration/test_registration_imports.py
  tests/integration/test_openapi.py`.
 Frontend: `npm test -- --run src/features/registration-imports`.
+
+CONFIRMADO na candidata 20261129_0058: recibos e resultados de importacao persistem organization_id, vinculo do ator e propriedade dos UUIDs de resultado. A organizacao operacional B continua bloqueada ate homologacao.

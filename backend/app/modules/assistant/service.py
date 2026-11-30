@@ -1,3 +1,6 @@
+from app.database.tenancy import organization_id_for
+from app.modules.organizations.service import refresh_authorization
+
 """Small read-only tool loop. The provider cannot grant permissions or write."""
 
 import json
@@ -365,11 +368,18 @@ def tool_definitions(user: User) -> list[dict]:
 
 class AssistantService:
     def __init__(
-        self, db: Session, config: Settings, provider: ChatProvider | None = None
+        self,
+        db: Session,
+        config: Settings,
+        provider: ChatProvider | None = None,
+        *,
+        organization_id: uuid.UUID | None = None,
     ) -> None:
         self.db = db
         self.config = config
         self.provider = provider or GroqProvider(config)
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def chat(self, user: User, data: ChatRequest) -> ChatResponse:
         if not user.active or user.role not in {
@@ -405,7 +415,9 @@ class AssistantService:
         ):
             # Re-read through the existing permission-aware service; an
             # arbitrary plan_id from the client cannot become a navigation.
-            allowed_facts, allowed_links = planning_context(self.db, user, data)
+            allowed_facts, allowed_links = planning_context(
+                self.db, user, data, self.organization_id
+            )
             if allowed_facts and allowed_links:
                 casual = casual.model_copy(
                     update={
@@ -528,7 +540,7 @@ class AssistantService:
                     return concise
                 return self._narrate_verified(data, concise)
             return planned
-        facts, links = planning_context(self.db, user, data)
+        facts, links = planning_context(self.db, user, data, self.organization_id)
         if facts:
             emit_security_event(
                 SecurityEvent.ASSISTANT_READ_QUERY,
@@ -862,7 +874,7 @@ class AssistantService:
                 403, "AUTH_FORBIDDEN", "Ferramenta não autorizada para esta conversa."
             )
         # Recheck current privileges without expanding the request's original tool set.
-        self.db.refresh(user)
+        refresh_authorization(self.db, user)
         if not allowed_tool(user, call.name):
             raise ApiError(403, "AUTH_FORBIDDEN", "Ferramenta não autorizada.")
         end = call.arguments.end or now

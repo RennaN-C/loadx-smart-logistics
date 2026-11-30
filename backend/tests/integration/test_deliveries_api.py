@@ -14,6 +14,7 @@ from app.modules.drivers.models import Driver
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.orders.models import Order, OrderItem
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.trucks.models import Truck
@@ -779,6 +780,7 @@ def test_start_returns_driver_conflict_for_legacy_allocation_without_side_effect
     with session_factory() as db:
         db.add(
             Trip(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 load_plan_id=second.load_plan_id,
                 driver_id=first.driver_id,
                 status="SCHEDULED",

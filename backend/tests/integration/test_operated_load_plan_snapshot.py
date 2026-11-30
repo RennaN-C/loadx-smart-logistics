@@ -258,7 +258,40 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
         oc94_reconcile = import_module(
             "migrations.versions.20261021_0034_operated_distribution_reconciliation"
         )
+        tenant_deliveries = import_module(
+            "migrations.versions.20261128_0050_scope_deliveries"
+        )
+        tenant_events = import_module(
+            "migrations.versions.20261128_0051_scope_delivery_trip_events"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).downgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).downgrade()
+            tenant_events.downgrade()
+            tenant_deliveries.downgrade()
             oc94_reconcile.downgrade()
             oc94_pause.downgrade()
             oc94.downgrade()
@@ -286,6 +319,33 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             oc94.upgrade()
             oc94_pause.upgrade()
             oc94_reconcile.upgrade()
+            tenant_deliveries.upgrade()
+            tenant_events.upgrade()
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).upgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).upgrade()
         assert (
             db.scalar(
                 text(

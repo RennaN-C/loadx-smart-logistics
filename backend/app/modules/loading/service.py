@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.load_planning.reference_service import LoadPlanReferenceService
 from app.modules.loading.models import LoadingSession, LoadingSessionItem
 from app.modules.loading.repository import LoadingRepository
@@ -38,11 +39,17 @@ class LoadingChecklistIncompleteError(Exception):
     pass
 
 
+class LoadingOrganizationNotEnabledError(Exception):
+    """Second operational organization remains disabled until all groups are scoped."""
+
+
 class LoadingService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.repository = LoadingRepository(db)
-        self.load_plan_reference_service = LoadPlanReferenceService(db)
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
+        self.repository = LoadingRepository(db, organization_id)
+        self.load_plan_reference_service = LoadPlanReferenceService(db, organization_id)
         self.truck_service = TruckService(db)
 
     def create_session(self, load_plan_id: uuid.UUID) -> LoadingSession:
@@ -63,10 +70,16 @@ class LoadingService:
                 raise LoadingPlanNotApprovedError
 
             session = LoadingSession(
+                organization_id=self.organization_id,
                 load_plan_id=load_plan_id,
                 status="PENDING",
                 items=[
-                    LoadingSessionItem(load_plan_item_id=item.id, status="PENDING")
+                    LoadingSessionItem(
+                        organization_id=self.organization_id,
+                        load_plan_id=load_plan_id,
+                        load_plan_item_id=item.id,
+                        status="PENDING",
+                    )
                     for item in items
                 ],
             )

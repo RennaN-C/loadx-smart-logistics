@@ -9,6 +9,7 @@ from sqlalchemy import String, asc, desc, func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.modules.access_profiles.models import AccessProfile
 from app.modules.customers.models import Customer, CustomerAddress
 from app.modules.deliveries.models import Delivery, Trip
@@ -37,13 +38,19 @@ class AuditEntryRecord:
 
 
 class StatusHistoryRepository:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def list(
         self, entity_type: str | None = None, entity_id: uuid.UUID | None = None
     ) -> Sequence[StatusHistory]:
-        statement = select(StatusHistory).order_by(StatusHistory.created_at.desc())
+        statement = (
+            select(StatusHistory)
+            .where(StatusHistory.organization_id == self.organization_id)
+            .order_by(StatusHistory.created_at.desc())
+        )
         if entity_type is not None:
             statement = statement.where(StatusHistory.entity_type == entity_type)
         if entity_id is not None:
@@ -51,15 +58,26 @@ class StatusHistoryRepository:
         return self.db.scalars(statement).all()
 
     def get(self, status_history_id: uuid.UUID) -> StatusHistory | None:
-        return self.db.get(StatusHistory, status_history_id)
+        return self.db.scalar(
+            select(StatusHistory).where(
+                StatusHistory.id == status_history_id,
+                StatusHistory.organization_id == self.organization_id,
+            )
+        )
 
     def add(self, status_history: StatusHistory) -> StatusHistory:
+        if status_history.organization_id not in (None, self.organization_id):
+            raise ValueError("Status history belongs to a different organization")
+        status_history.organization_id = self.organization_id
         self.db.add(status_history)
         self.db.flush()
         self.db.refresh(status_history)
         return status_history
 
     def add_audit_event(self, audit_event: AuditEvent) -> AuditEvent:
+        if audit_event.organization_id not in (None, self.organization_id):
+            raise ValueError("Audit event belongs to a different organization")
+        audit_event.organization_id = self.organization_id
         self.db.add(audit_event)
         self.db.flush()
         self.db.refresh(audit_event)
@@ -95,6 +113,7 @@ class StatusHistoryRepository:
                 )
                 .select_from(StatusHistory)
                 .outerjoin(User, User.id == StatusHistory.changed_by)
+                .where(StatusHistory.organization_id == self.organization_id)
             )
             if entity_type is not None:
                 status_statement = status_statement.where(
@@ -118,7 +137,7 @@ class StatusHistoryRepository:
                 )
             statements.append(status_statement)
 
-        if event_type is None or event_type != "STATUS_CHANGED":
+        if event_type != "STATUS_CHANGED":
             audit_statement = (
                 select(
                     AuditEvent.id.label("id"),
@@ -134,6 +153,7 @@ class StatusHistoryRepository:
                 )
                 .select_from(AuditEvent)
                 .join(User, User.id == AuditEvent.actor_id)
+                .where(AuditEvent.organization_id == self.organization_id)
             )
             if exclude_company:
                 audit_statement = audit_statement.where(

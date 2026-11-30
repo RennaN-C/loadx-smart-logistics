@@ -6,8 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResponse, Pagination
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_roles
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_organization_db,
+    require_roles,
+)
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.notifications.outbox_schemas import (
     AttemptRead,
     EventRead,
@@ -28,8 +32,14 @@ router = APIRouter(
 Admin = Annotated[User, Depends(require_roles("ADMIN"))]
 
 
-def get_service(db: Annotated[Session, Depends(get_db)]) -> OutboxService:
-    return OutboxService(db)
+def get_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+) -> OutboxService:
+    # The administrative API uses a shared queue until G10 scopes its rows.
+    return OutboxService(
+        db, organization_id=session.auth_session.active_organization_id
+    )
 
 
 Service = Annotated[OutboxService, Depends(get_service)]

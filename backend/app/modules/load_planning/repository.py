@@ -8,6 +8,7 @@ from sqlalchemy import and_, asc, case, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.load_planning.distribution_models import (
     LoadDistribution,
@@ -16,7 +17,6 @@ from app.modules.load_planning.distribution_models import (
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.orders.reference_service import OrderReferenceService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,11 +41,10 @@ class LoadPlanSummary:
 
 
 class LoadPlanRepository:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def list(
         self,
@@ -68,12 +67,16 @@ class LoadPlanRepository:
         # has been canceled. Resolve the authoritative distribution and current
         # part before filtering/counting so canceled items cannot leak into
         # default operational pages or distort pagination.
-        versions = select(
-            LoadDistributionPart.load_plan_id.label("plan_id"),
-            LoadDistributionPart.distribution_id,
-            LoadDistributionPart.status.label("part_status"),
-            LoadDistributionPart.load_plan_id.label("current_plan_id"),
-        ).cte("plan_list_versions", recursive=True)
+        versions = (
+            select(
+                LoadDistributionPart.load_plan_id.label("plan_id"),
+                LoadDistributionPart.distribution_id,
+                LoadDistributionPart.status.label("part_status"),
+                LoadDistributionPart.load_plan_id.label("current_plan_id"),
+            )
+            .where(LoadDistributionPart.organization_id == self.organization_id)
+            .cte("plan_list_versions", recursive=True)
+        )
         versions = versions.union(
             select(
                 LoadPlan.recalculated_from_id,
@@ -82,14 +85,21 @@ class LoadPlanRepository:
                 versions.c.current_plan_id,
             )
             .join(versions, LoadPlan.id == versions.c.plan_id)
-            .where(LoadPlan.recalculated_from_id.is_not(None))
+            .where(
+                LoadPlan.organization_id == self.organization_id,
+                LoadPlan.recalculated_from_id.is_not(None),
+            )
         )
         base = (
             select(LoadPlan.id)
             .select_from(LoadPlan)
             .outerjoin(versions, versions.c.plan_id == LoadPlan.id)
             .outerjoin(
-                LoadDistribution, LoadDistribution.id == versions.c.distribution_id
+                LoadDistribution,
+                and_(
+                    LoadDistribution.id == versions.c.distribution_id,
+                    LoadDistribution.organization_id == self.organization_id,
+                ),
             )
         )
         inactive = or_(
@@ -157,7 +167,10 @@ class LoadPlanRepository:
             .outerjoin(versions, versions.c.plan_id == LoadPlan.id)
             .outerjoin(
                 LoadDistribution,
-                LoadDistribution.id == versions.c.distribution_id,
+                and_(
+                    LoadDistribution.id == versions.c.distribution_id,
+                    LoadDistribution.organization_id == self.organization_id,
+                ),
             )
             .where(*filters)
             .order_by(direction(LoadPlan.created_at), direction(LoadPlan.id))
@@ -201,7 +214,7 @@ class LoadPlanRepository:
         return summary
 
     def _operation_projection(self):
-        orders = OrderReferenceService.planning_status_projection()
+        orders = OrderReferenceService.planning_status_projection(self.organization_id)
         counts = (
             select(
                 LoadPlanOrder.load_plan_id,
@@ -225,8 +238,10 @@ class LoadPlanRepository:
             .group_by(LoadPlanOrder.load_plan_id)
             .subquery()
         )
-        trip = DeliveryReferenceService.plan_operation_projection()
-        loading = LoadingReferenceService.plan_operation_projection()
+        trip = DeliveryReferenceService.plan_operation_projection(self.organization_id)
+        loading = LoadingReferenceService.plan_operation_projection(
+            self.organization_id
+        )
         state = case(
             (LoadDistribution.status == "CANCELED", "CANCELED"),
             (LoadDistributionPart.status == "CANCELED", "CANCELED"),
@@ -295,11 +310,18 @@ class LoadPlanRepository:
             .select_from(LoadPlan)
             .outerjoin(
                 LoadDistributionPart,
-                LoadDistributionPart.load_plan_id == LoadPlan.id,
+                and_(
+                    LoadDistributionPart.load_plan_id == LoadPlan.id,
+                    LoadDistributionPart.organization_id == LoadPlan.organization_id,
+                ),
             )
             .outerjoin(
                 LoadDistribution,
-                LoadDistribution.id == LoadDistributionPart.distribution_id,
+                and_(
+                    LoadDistribution.id == LoadDistributionPart.distribution_id,
+                    LoadDistribution.organization_id
+                    == LoadDistributionPart.organization_id,
+                ),
             )
             .outerjoin(counts, counts.c.load_plan_id == LoadPlan.id)
             .outerjoin(trip, trip.c.load_plan_id == LoadPlan.id)

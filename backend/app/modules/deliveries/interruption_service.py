@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     UniqueConstraint,
@@ -33,8 +34,25 @@ from app.modules.users.models import User
 class TripInterruptionEvent(Base):
     __tablename__ = "trip_interruption_events"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "trip_id"],
+            ["trips.organization_id", "trips.id"],
+            name="fk_trip_interruption_events__organization_trip",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "actor_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_trip_interruption_events__organization_actor",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint(
-            "idempotency_key", name="uq_trip_interruption_events__request"
+            "organization_id",
+            "idempotency_key",
+            name="uq_trip_interruption_events__request",
         ),
         CheckConstraint("action IN ('INTERRUPTED','RESUMED')", name="action_allowed"),
         Index(
@@ -43,6 +61,7 @@ class TripInterruptionEvent(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     trip_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("trips.id", ondelete="RESTRICT"), nullable=False
     )
@@ -85,10 +104,11 @@ class TripInterruptionRead(BaseModel):
 
 
 class TripInterruptionService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID) -> None:
         self.db = db
-        self.trips = TripService(db)
-        self.history = StatusHistoryService(db)
+        self.organization_id = organization_id
+        self.trips = TripService(db, organization_id=organization_id)
+        self.history = StatusHistoryService(db, organization_id)
 
     @staticmethod
     def as_read(event: TripInterruptionEvent, status: str) -> TripInterruptionRead:
@@ -117,7 +137,10 @@ class TripInterruptionService:
         trip = self._trip(trip_id, user=user, lock=False)
         records = self.db.scalars(
             select(TripInterruptionEvent)
-            .where(TripInterruptionEvent.trip_id == trip.id)
+            .where(
+                TripInterruptionEvent.organization_id == self.organization_id,
+                TripInterruptionEvent.trip_id == trip.id,
+            )
             .order_by(TripInterruptionEvent.created_at, TripInterruptionEvent.id)
         ).all()
         return [self.as_read(record, trip.status) for record in records]
@@ -134,7 +157,8 @@ class TripInterruptionService:
             trip = self._trip(trip_id, user=user, lock=True)
             prior = self.db.scalar(
                 select(TripInterruptionEvent).where(
-                    TripInterruptionEvent.idempotency_key == data.idempotency_key
+                    TripInterruptionEvent.organization_id == self.organization_id,
+                    TripInterruptionEvent.idempotency_key == data.idempotency_key,
                 )
             )
             if prior is not None:
@@ -164,6 +188,7 @@ class TripInterruptionService:
             # physical allocation are mutated. The trip remains reserved.
             trip.status = after
             event = TripInterruptionEvent(
+                organization_id=self.organization_id,
                 trip_id=trip.id,
                 actor_id=user.id,
                 idempotency_key=data.idempotency_key,

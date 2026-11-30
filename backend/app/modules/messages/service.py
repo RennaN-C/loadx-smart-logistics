@@ -20,6 +20,7 @@ from app.modules.deliveries.service import (
 )
 from app.modules.drivers.repository import DriverRepository
 from app.modules.messages.schemas import MessageInterpretResponse
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
 
@@ -77,10 +78,12 @@ class ControlledMessageService:
     )
 
     def __init__(self, db: Session, provider: WhatsAppProvider) -> None:
+        self.db = db
         self.provider = provider
         self.interpreter = MessageInterpreterService()
         self.driver_repository = DriverRepository(db)
         self.user_repository = UserRepository(db)
+        self.organization_memberships = OrganizationMembershipRepository(db)
         self.delivery_reference_service = DeliveryReferenceService(db)
         self.trip_service = TripService(db)
 
@@ -104,6 +107,14 @@ class ControlledMessageService:
                 "Motorista não identificado ou inativo.",
             )
         user = self.user_repository.get_by_driver_id(driver.id)
+        if user is not None and not self.organization_memberships.is_active_member(
+            user.id, self.driver_repository.organization_id
+        ):
+            return self._respond(
+                driver_phone,
+                interpreted,
+                "Motorista sem vínculo ativo com a organização.",
+            )
         if user is None or not user.active or user.role != "DRIVER":
             return self._respond(
                 driver_phone,

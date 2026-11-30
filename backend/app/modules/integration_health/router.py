@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, Request
 
 from app.core.observability import request_id_context
 from app.core.responses import openapi_error_responses
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_current_session, require_permission
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.integration_health.schemas import IntegrationHealthReport
 from app.modules.integration_health.service import IntegrationHealthService
 from app.modules.users.models import User
@@ -17,7 +18,20 @@ router = APIRouter(
 )
 
 
-def get_service(request: Request) -> IntegrationHealthService:
+def get_service(
+    request: Request,
+    current: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+) -> IntegrationHealthService:
+    config = request.app.state.integration_health_settings
+    owner = current.organization_context.organization_id
+    configured = (
+        any(
+            item.organization_id == owner
+            for item in config.inbound_webhook_integrations
+        )
+        if config.inbound_webhook_integrations
+        else config.inbound_webhook_organization_id == owner
+    )
     return IntegrationHealthService(
         request.app.state.readiness_checker,
         ai_provider=request.app.state.integration_health_settings.ai_provider,
@@ -25,7 +39,7 @@ def get_service(request: Request) -> IntegrationHealthService:
             request.app.state.integration_health_settings.groq_api_key
             and request.app.state.integration_health_settings.groq_api_key.get_secret_value().strip()
         ),
-        webhook_configured=request.app.state.inbound_webhook is not None,
+        webhook_configured=request.app.state.inbound_webhook is not None and configured,
         sources=request.app.state.integration_health_sources,
     )
 

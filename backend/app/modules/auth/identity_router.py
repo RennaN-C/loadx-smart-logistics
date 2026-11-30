@@ -13,8 +13,11 @@ from app.integrations.password_recovery.delivery import (
     dispatch_recovery,
     get_recovery_delivery,
 )
-from app.modules.access_profiles.service import ProfileService
-from app.modules.auth.dependencies import CSRF_HEADER_NAME, get_current_session
+from app.modules.auth.dependencies import (
+    CSRF_HEADER_NAME,
+    get_current_session,
+    get_organization_db,
+)
 from app.modules.auth.identity_service import IdentityService
 from app.modules.auth.recovery_service import PasswordRecoveryService
 from app.modules.auth.router import account_operation, clear_session_cookie
@@ -40,6 +43,7 @@ router = APIRouter(
 )
 Db = Annotated[Session, Depends(get_db)]
 Current = Annotated[ResolvedAuthSession, Depends(get_current_session)]
+IdentityDb = Annotated[Session, Depends(get_organization_db)]
 
 
 T = TypeVar("T")
@@ -142,20 +146,28 @@ def verify_mfa(
             samesite="lax",
         )
     response.headers[CSRF_HEADER_NAME] = result.session.csrf_token
-    ProfileService(db).resolve(result.user)
+    from app.modules.users.service import UserService
+
+    actor = UserService(db).get_organization_actor_for_authorization(
+        result.user.id, result.session.auth_session.active_organization_id
+    )
     return MfaLoginRead(
-        user=UserRead.model_validate(result.user), recovery_codes=result.recovery_codes
+        user=UserRead.model_validate(actor), recovery_codes=result.recovery_codes
     )
 
 
 @router.get("/me/mfa")
-def mfa_status(current: Current, db: Db) -> MfaStatusRead:
+def mfa_status(current: Current, db: IdentityDb) -> MfaStatusRead:
     return MfaStatusRead(**IdentityService(db).status(current))
 
 
 @router.post("/me/mfa/enroll")
 def enroll_mfa(
-    data: MfaReauth, request: Request, response: Response, current: Current, db: Db
+    data: MfaReauth,
+    request: Request,
+    response: Response,
+    current: Current,
+    db: IdentityDb,
 ) -> MfaChallengeRead:
     result = identity_operation(
         lambda: IdentityService(db).enroll_own(
@@ -168,7 +180,7 @@ def enroll_mfa(
 
 @router.post("/me/mfa/recovery-codes")
 def regenerate_codes(
-    data: MfaReauth, request: Request, current: Current, db: Db
+    data: MfaReauth, request: Request, current: Current, db: IdentityDb
 ) -> RecoveryCodesRead:
     codes = identity_operation(
         lambda: IdentityService(db).manage(
@@ -180,7 +192,11 @@ def regenerate_codes(
 
 @router.post("/me/mfa/disable", status_code=204)
 def disable_mfa(
-    data: MfaReauth, request: Request, response: Response, current: Current, db: Db
+    data: MfaReauth,
+    request: Request,
+    response: Response,
+    current: Current,
+    db: IdentityDb,
 ) -> None:
     identity_operation(
         lambda: IdentityService(db).manage(

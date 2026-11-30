@@ -2,7 +2,31 @@
 
 Registro de avaria, cliente ausente, recusa, atraso e outros eventos.
 
+## G08-A — contenção de leituras por organização
+
+`CONFIRMADO`: preparação local empilhada em G07-A, conforme #416 e o plano
+multiempresa. O repository consulta a fronteira pública de viagens para
+restringir lookup por UUID, listagem, contagem e projeção de referências à
+organização do contexto interno confiável. Não deduz organização do ator nem
+aceita seletor por payload/header. Consumidores existentes mantêm contexto
+legado; nenhuma operação de segunda organização é habilitada.
+
+`CONFIRMADO`: a seleção de viagens inclui todos os status. Ocorrências de
+viagens concluídas/canceladas continuam históricas; não são apagadas nem
+reescritas. A consulta por UUID executa SQL com o recorte mesmo se um registro
+estrangeiro já estiver presente no identity map.
+
+`RISCO IDENTIFICADO`: este recorte não cria coluna ou FK em `occurrences`, não
+altera escrita, status_history, evidências, auditoria ou storage. Integridade
+persistida e isolamento completo de G08 continuam pendentes do restante de
+G07 e das migrations aprovadas. Não equivale a homologação multiempresa.
+
 ## Estado atual
+
+`CONFIRMADO` em G08-B: `20261128_0052` deriva a organização da viagem,
+recusa dados históricos divergentes e exige que a entrega opcional pertença
+à mesma viagem e organização. As operações HTTP usam a organização validada
+da sessão. A segunda empresa permanece fora da operação HTTP.
 
 `CONFIRMADO`: `POST /api/v1/occurrences` registra texto obrigatório e URL de
 foto opcional, vinculados a uma viagem e, quando informado, a uma entrega da

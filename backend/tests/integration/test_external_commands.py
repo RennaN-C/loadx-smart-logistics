@@ -36,6 +36,8 @@ from app.modules.notifications.models import (
 )
 from app.modules.occurrences.models import Occurrence
 from app.modules.orders.models import Order, OrderItem
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.trucks.models import Truck
@@ -58,10 +60,19 @@ class Scenario:
         return ExternalCommandService(
             self.factory,
             HmacExternalAuthenticator(
-                TrustedIntegration("fixture", frozenset(CommandName)), SecretBytes(KEY)
+                TrustedIntegration(
+                    "fixture",
+                    frozenset(CommandName),
+                    organization_id=LEGACY_ORGANIZATION_ID,
+                ),
+                SecretBytes(KEY),
             ),
             BoundExternalActorResolver(
-                {("fixture", "fixture-subject"): self.actors[actor]}
+                {
+                    (LEGACY_ORGANIZATION_ID, "fixture", "fixture-subject"): self.actors[
+                        actor
+                    ]
+                }
             ),
             clock=kwargs.pop("clock", lambda: NOW),
             **kwargs,
@@ -117,6 +128,9 @@ def scenario(postgres_engine: Engine) -> Generator[Scenario, None, None]:
         actors["other_driver"] = create_user(
             db, role="DRIVER", driver_id=other_driver.id
         ).id
+        memberships = OrganizationMembershipRepository(db)
+        for actor_id in actors.values():
+            memberships.sync_legacy_membership(db.get(User, actor_id))
         plan_id = trip.load_plan_id
         truck_id = db.get(LoadPlan, plan_id).truck_id
         order_ids = tuple(order.id for order in orders)
@@ -226,7 +240,7 @@ def test_inactive_driver_and_missing_user_fail_closed(scenario):
         scenario.service("driver").process(body, sign(body))
     service = scenario.service()
     service.actor_resolver = BoundExternalActorResolver(
-        {("fixture", "fixture-subject"): uuid.uuid4()}
+        {(LEGACY_ORGANIZATION_ID, "fixture", "fixture-subject"): uuid.uuid4()}
     )
     with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):
         service.process(body, sign(body))
@@ -277,7 +291,15 @@ def test_duplicate_rechecks_current_user_state_and_expiry(scenario):
     body = scenario.body()
     scenario.service().process(body, sign(body))
     with scenario.factory() as db:
-        db.get(User, scenario.actors["manager"]).role = "CHECKER"
+        from app.modules.organizations.models import OrganizationMembership
+
+        membership = db.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
+                OrganizationMembership.user_id == scenario.actors["manager"],
+            )
+        )
+        membership.role = "CHECKER"
         db.commit()
     with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):
         scenario.service().process(body, sign(body))
@@ -445,6 +467,7 @@ def test_database_enforces_event_identity_independently_of_service(scenario):
         original = db.get(ExternalCommand, receipt.id)
         db.add(
             ExternalCommand(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 integration_id=original.integration_id,
                 event_hash=original.event_hash,
                 fingerprint=original.fingerprint,

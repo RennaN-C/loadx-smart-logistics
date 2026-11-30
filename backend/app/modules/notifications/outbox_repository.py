@@ -15,14 +15,16 @@ from app.modules.notifications.outbox_models import (
 
 
 class OutboxRepository:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
+        self.organization_id = organization_id
 
     def stage(self, notification) -> None:
         self.db.execute(
             insert(OutboxEvent)
             .values(
                 id=uuid.uuid4(),
+                organization_id=notification.organization_id,
                 notification_id=notification.id,
                 event_type=notification.event_type,
                 correlation_id=notification.correlation_id,
@@ -36,6 +38,8 @@ class OutboxRepository:
 
     def get(self, identifier: uuid.UUID, *, lock: bool = False) -> OutboxEvent | None:
         stmt = select(OutboxEvent).where(OutboxEvent.id == identifier)
+        if self.organization_id is not None:
+            stmt = stmt.where(OutboxEvent.organization_id == self.organization_id)
         if lock:
             stmt = stmt.with_for_update()
         return self.db.scalar(stmt.execution_options(populate_existing=True))
@@ -64,6 +68,7 @@ class OutboxRepository:
         event.updated_at = now
         event.lease_expires_at = now + timedelta(seconds=lease_seconds)
         attempt = OutboxAttempt(
+            organization_id=event.organization_id,
             outbox_event_id=event.id,
             generation=event.generation,
             result="PROCESSING",
@@ -85,6 +90,8 @@ class OutboxRepository:
         self, identifier: uuid.UUID, pagination: PaginationParams
     ) -> PageResult[OutboxAttempt]:
         where = OutboxAttempt.outbox_event_id == identifier
+        if self.organization_id is not None:
+            where = where & (OutboxAttempt.organization_id == self.organization_id)
         total = self.db.scalar(
             select(func.count()).select_from(OutboxAttempt).where(where)
         )
@@ -102,6 +109,7 @@ class OutboxRepository:
     ) -> None:
         self.db.add(
             OutboxAttempt(
+                organization_id=event.organization_id,
                 outbox_event_id=event.id,
                 generation=0,
                 origin="LEGACY",
@@ -120,6 +128,8 @@ class OutboxRepository:
         event_type: str | None,
     ) -> PageResult[OutboxEvent]:
         stmt = select(OutboxEvent)
+        if self.organization_id is not None:
+            stmt = stmt.where(OutboxEvent.organization_id == self.organization_id)
         if status:
             stmt = stmt.where(OutboxEvent.status == status)
         if event_type:
@@ -156,18 +166,24 @@ class OutboxRepository:
         )
 
     def summary(self) -> Sequence:
-        return self.db.execute(
-            select(
-                OutboxEvent.status, func.count(), func.min(OutboxEvent.created_at)
-            ).group_by(OutboxEvent.status)
-        ).all()
+        query = select(
+            OutboxEvent.status, func.count(), func.min(OutboxEvent.created_at)
+        )
+        if self.organization_id is not None:
+            query = query.where(OutboxEvent.organization_id == self.organization_id)
+        return self.db.execute(query.group_by(OutboxEvent.status)).all()
 
     def retry_command(
         self, command_id: uuid.UUID, event_id: uuid.UUID, actor_id: uuid.UUID
     ):
         return self.db.scalar(
             insert(OutboxRetryCommand)
-            .values(id=command_id, outbox_event_id=event_id, actor_id=actor_id)
+            .values(
+                id=command_id,
+                organization_id=self.get(event_id).organization_id,
+                outbox_event_id=event_id,
+                actor_id=actor_id,
+            )
             .on_conflict_do_nothing()
             .returning(OutboxRetryCommand.id)
         )

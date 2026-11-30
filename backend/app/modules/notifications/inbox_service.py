@@ -23,8 +23,9 @@ from app.modules.users.service import UserService
 
 
 class InboxService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, *, organization_id: uuid.UUID | None = None):
         self.db = db
+        self.organization_id = organization_id
         self.repository = InboxRepository(db)
 
     def stage_recipients(self, notification) -> None:
@@ -35,16 +36,23 @@ class InboxService:
             codes, notification.recipient_driver_id
         )
         self.repository.stage_recipients(
-            notification.id, EVENT_CATEGORIES[notification.event_type], eligible
+            notification.id,
+            notification.organization_id,
+            EVENT_CATEGORIES[notification.event_type],
+            eligible,
         )
 
     def _visible(self, user: User):
+        if self.organization_id is None:
+            raise ValueError("organization context is required for inbox reads")
         events = []
         if has_permission(user, Permission.TRIPS_READ):
             events.append("TRIP_STARTED")
             if has_permission(user, Permission.OCCURRENCES_READ):
                 events.append("OCCURRENCE_REGISTERED")
-            return self.repository.visible(user.id, events)
+            return self.repository.visible(
+                user.id, events, organization_id=self.organization_id
+            )
         if has_permission(user, Permission.TRIPS_OWN) and user.driver_id:
             try:
                 driver = DriverService(self.db).get_driver(user.driver_id)
@@ -54,12 +62,15 @@ class InboxService:
                 return self.repository.visible(
                     user.id,
                     tuple(EVENT_CATEGORIES),
+                    organization_id=self.organization_id,
                     driver_id=driver.id,
                     trip_ids=DeliveryReferenceService(self.db).trip_ids_for_driver(
                         driver.id
                     ),
                 )
-        return self.repository.visible(user.id, ())
+        return self.repository.visible(
+            user.id, (), organization_id=self.organization_id
+        )
 
     @staticmethod
     def _read(row) -> NotificationRead:
@@ -171,7 +182,9 @@ class InboxService:
         return f"/trips/{row['trip_id']}"
 
     def preferences(self, user: User) -> PreferencesRead:
-        current = self.repository.preferences(user.id)
+        if self.organization_id is None:
+            raise ValueError("organization context is required for preferences")
+        current = self.repository.preferences(user.id, self.organization_id)
         return PreferencesRead(
             items=[
                 PreferenceRead(
@@ -184,12 +197,18 @@ class InboxService:
         )
 
     def save_preferences(self, user: User, data: PreferencesWrite) -> PreferencesRead:
+        if self.organization_id is None:
+            raise ValueError("organization context is required for preferences")
         try:
             changed = self.repository.save_preferences(
-                user.id, sorted(data.items, key=lambda item: item.category)
+                user.id,
+                self.organization_id,
+                sorted(data.items, key=lambda item: item.category),
             )
             if changed:
-                AuditService(self.db).stage_administrative_event(
+                AuditService(
+                    self.db, organization_id=self.organization_id
+                ).stage_administrative_event(
                     AuditEventCreate(
                         event_type="USER_UPDATED",
                         entity_type="USER",

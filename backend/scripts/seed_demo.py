@@ -84,7 +84,8 @@ def demo_drivers() -> list[DriverCreate]:
     ]
 
 
-def seed_database(db: Session) -> dict[str, int]:
+def seed_database(db: Session, *, prefix: str = "") -> dict[str, int]:
+    from app.database.tenancy import organization_id_for
     from app.modules.customers.models import Customer
     from app.modules.customers.service import CustomerService
     from app.modules.deliveries.models import Trip
@@ -102,6 +103,7 @@ def seed_database(db: Session) -> dict[str, int]:
     from app.modules.orders.models import Order
     from app.modules.orders.schemas import OrderCreate, OrderItemCreate
     from app.modules.orders.service import OrderService
+    from app.modules.organizations.models import OrganizationMembership
     from app.modules.products.models import Product
     from app.modules.products.schemas import ProductCreate
     from app.modules.products.service import ProductService
@@ -109,14 +111,25 @@ def seed_database(db: Session) -> dict[str, int]:
     from app.modules.trucks.schemas import TruckCreate
     from app.modules.trucks.service import TruckService
     from app.modules.users.models import User
+    from app.modules.users.service import UserService
 
     actor = db.scalar(
         select(User)
-        .where(User.role == "ADMIN", User.active.is_(True))
+        .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+        .where(
+            OrganizationMembership.organization_id == organization_id_for(db),
+            OrganizationMembership.role == "ADMIN",
+            OrganizationMembership.status == "ACTIVE",
+            User.active.is_(True),
+        )
         .order_by(User.id)
     )
     if actor is None:
         raise ValueError("Crie primeiro o administrador pelo bootstrap oficial.")
+    if prefix:
+        actor = UserService(db).get_organization_actor_for_authorization(
+            actor.id, organization_id_for(db)
+        )
     trucks, products, customers, drivers = [], [], [], []
     for index in range(8):
         plate = f"DMO{index}A{index + 10}"
@@ -125,7 +138,7 @@ def seed_database(db: Session) -> dict[str, int]:
             truck = TruckService(db).create_truck(
                 TruckCreate(
                     plate=plate,
-                    model=f"DEMO Baú logístico {index + 1:02d}",
+                    model=f"{prefix}DEMO Baú logístico {index + 1:02d}",
                     internal_width_cm=240,
                     internal_height_cm=260,
                     internal_length_cm=600 + index * 20,
@@ -140,7 +153,7 @@ def seed_database(db: Session) -> dict[str, int]:
             product = ProductService(db).create_product(
                 ProductCreate(
                     code=code,
-                    name=f"DEMO Caixa {index + 1:02d}",
+                    name=f"{prefix}DEMO Caixa {index + 1:02d}",
                     description="Embalagem fictícia de demonstração.",
                     width_cm=30 + index * 2,
                     height_cm=25 + index,
@@ -153,6 +166,7 @@ def seed_database(db: Session) -> dict[str, int]:
             )
         products.append(product)
     for data in demo_customers():
+        data = data.model_copy(update={"name": prefix + data.name})
         existing = db.scalar(select(Customer).where(Customer.document == data.document))
         if existing is not None and existing.name != data.name:
             raise ValueError("Documento de demonstração já pertence a outro cadastro.")
@@ -160,6 +174,7 @@ def seed_database(db: Session) -> dict[str, int]:
             existing or CustomerService(db).create_customer(data, changed_by=actor.id)
         )
     for data in demo_drivers():
+        data = data.model_copy(update={"name": prefix + data.name})
         existing = db.scalar(select(Driver).where(Driver.document == data.document))
         if existing is not None and existing.name != data.name:
             raise ValueError("Documento de demonstração já pertence a outro cadastro.")
@@ -201,7 +216,11 @@ def seed_database(db: Session) -> dict[str, int]:
         pair = orders[index * 2 : index * 2 + 2]
         plan = db.scalar(
             select(LoadPlan)
-            .join(LoadPlanOrder)
+            .join(
+                LoadPlanOrder,
+                (LoadPlanOrder.load_plan_id == LoadPlan.id)
+                & (LoadPlanOrder.organization_id == LoadPlan.organization_id),
+            )
             .where(
                 LoadPlanOrder.order_id == pair[0].id,
             )

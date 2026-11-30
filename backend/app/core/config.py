@@ -17,6 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.integrations.inbound_configuration import InboundIntegrationConfiguration
 from app.modules.external_commands.schemas import CommandName
 
 INSECURE_SECRET_KEYS = frozenset(
@@ -74,6 +75,12 @@ class Settings(BaseSettings):
     smtp_sender: str | None = None
     inbound_webhook_enabled: bool = False
     inbound_webhook_signing_key: SecretBytes | None = Field(default=None, repr=False)
+    inbound_webhook_integrations: Json[list[InboundIntegrationConfiguration]] = Field(
+        default="[]", repr=False, max_length=20
+    )
+    inbound_webhook_organization_id: uuid.UUID = uuid.UUID(
+        "00000000-0000-4000-8000-000000000301"
+    )
     inbound_webhook_bindings: Json[dict[str, uuid.UUID]] = Field(
         default="{}", repr=False
     )
@@ -131,6 +138,27 @@ class Settings(BaseSettings):
             for subject in self.inbound_webhook_bindings
         ):
             raise ValueError("Invalid configured inbound subject binding.")
+        if self.inbound_webhook_integrations:
+            configs = self.inbound_webhook_integrations
+            keys = [item.signing_key.get_secret_value() for item in configs]
+            identities = [item.integration_id for item in configs]
+            if (
+                len(set(keys)) != len(keys)
+                or len(set(identities)) != len(identities)
+                or self.secret_key.encode() in keys
+            ):
+                raise ValueError(
+                    "Inbound integration identities/keys must be unique and independent from SECRET_KEY."
+                )
+            if (
+                key is not None
+                or self.inbound_webhook_bindings
+                or self.inbound_webhook_capabilities
+            ):
+                raise ValueError(
+                    "Configure either the integration registry or the legacy single integration, not both."
+                )
+            return self
         if self.inbound_webhook_enabled and (
             key is None
             or not self.inbound_webhook_bindings

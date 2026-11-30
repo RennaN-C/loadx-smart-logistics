@@ -19,10 +19,17 @@ from app.modules.notifications.models import (
     NotificationPreference,
     NotificationRecipient,
     OperationalNotification,
+    OrganizationNotificationPreference,
 )
 from app.modules.notifications.schemas import PreferencesWrite
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
+from app.modules.organizations.models import (
+    LEGACY_ORGANIZATION_ID,
+    Organization,
+    OrganizationMembership,
+)
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -281,12 +288,22 @@ def test_origin_is_real_and_reauthorization_hides_revoked_access(
         driver_user = db.scalar(
             select(User).where(User.driver_id == scenario.driver_id)
         )
+        driver_user_id = driver_user.id
         driver_user.driver_id = None
+        OrganizationMembershipRepository(db).sync_legacy_membership(driver_user)
         db.commit()
-    assert inbox(client, scenario.driver_headers)["total"] == 0
+    assert client.get(BASE, headers=scenario.driver_headers).status_code == 401
     assert (
         client.get(
             f"{BASE}/{item['id']}/source", headers=scenario.driver_headers
+        ).status_code
+        == 401
+    )
+    fresh_driver_headers = issue_session_headers(session_factory, driver_user_id)
+    assert inbox(client, fresh_driver_headers)["total"] == 0
+    assert (
+        client.get(
+            f"{BASE}/{item['id']}/source", headers=fresh_driver_headers
         ).status_code
         == 404
     )
@@ -322,7 +339,11 @@ def test_concurrent_read_keeps_first_timestamp(client, operation, session_factor
         with session_factory() as db:
             user = db.scalar(select(User).where(User.driver_id == scenario.driver_id))
             barrier.wait(timeout=10)
-            return InboxService(db).mark_read(user, identifier).read_at
+            return (
+                InboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
+                .mark_read(user, identifier)
+                .read_at
+            )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: read(), range(2)))
@@ -541,6 +562,7 @@ def test_tied_timestamps_have_stable_id_order(client, operation, session_factory
         identifiers = []
         for _ in range(3):
             event = Occurrence(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(trip["id"]),
                 type="DELAY",
                 description="Fato fictício simultâneo",
@@ -573,7 +595,9 @@ def test_concurrent_preferences_are_idempotent_and_audited_once(
         with session_factory() as db:
             user = db.scalar(select(User).where(User.driver_id == scenario.driver_id))
             barrier.wait(timeout=10)
-            return InboxService(db).save_preferences(user, data)
+            return InboxService(
+                db, organization_id=LEGACY_ORGANIZATION_ID
+            ).save_preferences(user, data)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: save(), range(2)))
@@ -589,6 +613,95 @@ def test_concurrent_preferences_are_idempotent_and_audited_once(
             )
             == 1
         )
+
+
+def test_operational_preferences_are_isolated_by_membership(
+    operation, session_factory, request
+):
+    scenario, _ = operation
+    other_id = uuid.uuid4()
+    with session_factory() as db:
+        user = db.scalar(select(User).where(User.driver_id == scenario.driver_id))
+        db.add(
+            Organization(
+                id=other_id,
+                legal_name="Empresa ficticia B",
+                display_name="Empresa B",
+                status="ACTIVE",
+            )
+        )
+        db.flush()
+        db.add(
+            OrganizationMembership(
+                organization_id=other_id, user_id=user.id, role="ADMIN", status="ACTIVE"
+            )
+        )
+        db.commit()
+        user_id = user.id
+
+    def cleanup_preferences_fixture():
+        with session_factory() as db:
+            # These writes are committed; remove dependent audit and preference
+            # rows before deleting the fixture membership and organization.
+            db.execute(
+                delete(AuditEvent).where(
+                    AuditEvent.actor_id == user_id,
+                    AuditEvent.entity_id == user_id,
+                    AuditEvent.entity_type == "USER",
+                    AuditEvent.changed_fields.in_(
+                        (
+                            "notification_preferences.OCCURRENCES",
+                            "notification_preferences.TRIPS",
+                        )
+                    ),
+                )
+            )
+            db.execute(
+                delete(OrganizationNotificationPreference).where(
+                    OrganizationNotificationPreference.user_id == user_id,
+                    OrganizationNotificationPreference.organization_id.in_(
+                        (LEGACY_ORGANIZATION_ID, other_id)
+                    ),
+                )
+            )
+            db.execute(
+                delete(OrganizationMembership).where(
+                    OrganizationMembership.organization_id == other_id,
+                    OrganizationMembership.user_id == user_id,
+                )
+            )
+            db.execute(delete(Organization).where(Organization.id == other_id))
+            db.commit()
+
+    request.addfinalizer(cleanup_preferences_fixture)
+
+    with session_factory() as db:
+        user = db.get(User, user_id)
+        InboxService(db, organization_id=LEGACY_ORGANIZATION_ID).save_preferences(
+            user,
+            PreferencesWrite(items=[{"category": "OCCURRENCES", "enabled": False}]),
+        )
+        a = InboxService(db, organization_id=LEGACY_ORGANIZATION_ID).preferences(user)
+        b = InboxService(db, organization_id=other_id).preferences(user)
+        assert {item.category: item.enabled for item in a.items}["OCCURRENCES"] is False
+        assert {item.category: item.enabled for item in b.items}["OCCURRENCES"] is True
+        assert {item.category: item.enabled for item in b.items}["SECURITY"] is True
+        assert (
+            db.scalar(
+                select(func.count()).select_from(OrganizationNotificationPreference)
+            )
+            == 1
+        )
+
+    with session_factory() as db:
+        user = db.get(User, user_id)
+        InboxService(db, organization_id=other_id).save_preferences(
+            user, PreferencesWrite(items=[{"category": "TRIPS", "enabled": False}])
+        )
+        a = InboxService(db, organization_id=LEGACY_ORGANIZATION_ID).preferences(user)
+        b = InboxService(db, organization_id=other_id).preferences(user)
+        assert {item.category: item.enabled for item in a.items}["TRIPS"] is True
+        assert {item.category: item.enabled for item in b.items}["TRIPS"] is False
 
 
 def test_concurrent_event_replay_keeps_exact_recipient_snapshot(

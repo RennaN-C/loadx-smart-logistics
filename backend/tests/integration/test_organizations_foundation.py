@@ -36,7 +36,7 @@ def create_foundation_user(db: Session) -> User:
     )
 
 
-def test_session_requires_legacy_membership_even_when_another_is_active(
+def test_session_can_select_active_membership_when_legacy_is_suspended(
     session_factory,
 ) -> None:
     with session_factory() as db:
@@ -57,8 +57,12 @@ def test_session_requires_legacy_membership_even_when_another_is_active(
         )
         db.commit()
 
-        with pytest.raises(AuthSessionInvalidError):
-            AuthSessionService(db).create_session(user.id)
+        sessions = AuthSessionService(db)
+        issued = sessions.create_session(user.id)
+        assert issued.auth_session.active_organization_id == organization.id
+        assert (
+            sessions.resolve_session(issued.token).organization_context.role == "ADMIN"
+        )
 
 
 @pytest.mark.parametrize("path", ["/api/v1/auth/me", "/api/v1/products"])
@@ -318,6 +322,32 @@ def test_organization_migration_backfills_legacy_profile_users_and_sessions(
         import_module("migrations.versions.20261115_0042_scope_orders_items"),
         import_module("migrations.versions.20261115_0043_scope_load_plans"),
         import_module("migrations.versions.20261115_0044_scope_load_plan_relations"),
+        import_module(
+            "migrations.versions.20261126_0045_expand_optimization_ownership"
+        ),
+        import_module(
+            "migrations.versions.20261126_0046_contract_optimization_ownership"
+        ),
+        import_module("migrations.versions.20261126_0047_scope_load_distributions"),
+        import_module("migrations.versions.20261126_0048_scope_loading_sessions"),
+        import_module("migrations.versions.20261126_0049_scope_trips"),
+        import_module("migrations.versions.20261128_0050_scope_deliveries"),
+        import_module("migrations.versions.20261128_0051_scope_delivery_trip_events"),
+        import_module("migrations.versions.20261128_0052_scope_occurrences"),
+        import_module(
+            "migrations.versions.20261129_0053_scope_operational_attachments"
+        ),
+        import_module("migrations.versions.20261129_0054_scope_status_history"),
+        import_module("migrations.versions.20261129_0055_scope_delivery_evidences"),
+        import_module("migrations.versions.20261129_0056_scope_notifications"),
+        import_module(
+            "migrations.versions.20261129_0057_scope_notification_preferences"
+        ),
+        import_module("migrations.versions.20261129_0058_scope_ingress"),
+        import_module("migrations.versions.20261129_0059_scope_audit_events"),
+        import_module(
+            "migrations.versions.20261130_0060_organization_institution_audit"
+        ),
     ]
     now = datetime.now(UTC)
     user_id = uuid.uuid4()

@@ -7,8 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_organization_db,
+    require_permission,
+)
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.registration_imports.schemas import (
     ImportConfirm,
     ImportEntity,
@@ -35,8 +39,11 @@ router = APIRouter(
 Actor = Annotated[User, Depends(require_permission("loadx.imports.manage"))]
 
 
-def get_import_service(db: Annotated[Session, Depends(get_db)]) -> ImportService:
-    return ImportService(db)
+def get_import_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+) -> ImportService:
+    return ImportService(db, session.auth_session.active_organization_id)
 
 
 Service = Annotated[ImportService, Depends(get_import_service)]

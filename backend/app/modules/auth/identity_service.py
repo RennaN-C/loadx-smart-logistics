@@ -15,7 +15,7 @@ from app.core.security_events import SecurityEvent, emit_security_event
 from app.modules.auth.account_service import AccountService
 from app.modules.auth.identity_repository import IdentityRepository
 from app.modules.auth.models import AuthChallenge, AuthFactor
-from app.modules.auth.schemas import MFA_REQUIRED_ROLES
+from app.modules.auth.organization_policy import requires_mfa
 from app.modules.auth.sessions import (
     AuthSessionService,
     IssuedAuthSession,
@@ -84,7 +84,7 @@ class IdentityService:
 
     def required(self, user: User) -> bool:
         factor = self.repo.find_factor(user.id)
-        return user.role in MFA_REQUIRED_ROLES or bool(factor and factor.enabled)
+        return requires_mfa(self.db, user) or bool(factor and factor.enabled)
 
     def begin(self, user: User, *, expected_hash: str) -> MfaChallengeResult:
         cipher(self.key)
@@ -260,7 +260,7 @@ class IdentityService:
         factor = self.repo.find_factor(current.user.id)
         return {
             "enabled": bool(factor and factor.enabled),
-            "required": current.user.role in MFA_REQUIRED_ROLES,
+            "required": requires_mfa(self.db, current.user),
         }
 
     def _reauth(

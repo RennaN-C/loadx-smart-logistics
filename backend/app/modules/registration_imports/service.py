@@ -78,12 +78,16 @@ class ImportPreviewMismatchError(Exception):
 
 
 class ImportService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None) -> None:
         self.db = db
-        self.repository = ImportRepository(db)
+        self.organization_id = organization_id
+        self.repository = ImportRepository(db, organization_id)
 
     def _authorize(self, current_user: User) -> User:
-        actor = UserService(self.db).get_user_for_authorization(current_user.id)
+        # Only the legacy operational context can use the import application.
+        actor = UserService(self.db).get_organization_actor_for_authorization(
+            current_user.id, self.organization_id
+        )
         if not has_permission(actor, Permission.IMPORTS_MANAGE):
             raise ImportForbiddenError
         return actor
@@ -174,6 +178,7 @@ class ImportService:
             row, claimed = self.repository.claim(
                 RegistrationImport(
                     id=uuid.uuid4(),
+                    organization_id=self.organization_id,
                     entity_type=entity,
                     recorded_by=actor.id,
                     event_id=data.event_id,
@@ -212,6 +217,8 @@ class ImportService:
                 with self.db.begin_nested():
                     for current in parsed.rows:
                         created = adapter.stage(current.data, actor)
+                        if created.organization_id != self.organization_id:
+                            raise RuntimeError("import record organization mismatch")
                         records.append({"line": current.line, "id": str(created.id)})
             except (*DUPLICATE_ERRORS, IntegrityError) as error:
                 field = DUPLICATE_ERRORS.get(type(error))
@@ -236,7 +243,9 @@ class ImportService:
         result.errors = [error.model_dump() for error in parsed.errors]
         result.records = records
         self.db.flush()
-        AuditService(self.db).stage_administrative_event(
+        AuditService(
+            self.db, organization_id=self.organization_id
+        ).stage_administrative_event(
             AuditEventCreate(
                 event_type=f"IMPORT_{result.status}",
                 entity_type="REGISTRATION_IMPORT",

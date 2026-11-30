@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../../types/api";
 import {
   getCurrentUser,
+  getOrganizations,
   login as loginRequest,
   logout as logoutRequest,
 } from "../api/authApi";
@@ -13,6 +14,7 @@ import { AuthProvider } from "./AuthProvider";
 
 vi.mock("../api/authApi", () => ({
   getCurrentUser: vi.fn(),
+  getOrganizations: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
 }));
@@ -27,7 +29,7 @@ const USER: AuthenticatedUser = {
 };
 
 function Probe() {
-  const { status, user, login, logout } = useAuth();
+  const { status, user, login, logout, updateUser } = useAuth();
 
   return (
     <div>
@@ -35,6 +37,9 @@ function Probe() {
       <span data-testid="user">{user?.name ?? ""}</span>
       <button type="button" onClick={() => void login("ana@example.test", "senha-segura") }>
         login
+      </button>
+      <button type="button" onClick={() => updateUser({ ...USER, name: "Nome atualizado" })}>
+        update profile
       </button>
       <button type="button" onClick={() => void logout()}>
         logout
@@ -46,6 +51,8 @@ function Probe() {
 describe("AuthProvider", () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy",
+      organizations: [{ id: "legacy", displayName: "Empresa de teste", role: "ADMIN" }] });
   });
 
   afterEach(() => {
@@ -129,4 +136,57 @@ describe("AuthProvider", () => {
     });
     expect(logoutRequest).toHaveBeenCalledOnce();
   });
+
+  it("exige seleção após login com duas empresas elegíveis", async () => {
+    vi.mocked(getCurrentUser).mockRejectedValue(new ApiError("AUTH_INVALID_TOKEN", "Sessão inválida."));
+    vi.mocked(loginRequest).mockResolvedValue(USER);
+    vi.mocked(getOrganizations).mockResolvedValue({ activeOrganizationId: "legacy", organizations: [
+      { id: "legacy", displayName: "Empresa A", role: "ADMIN" },
+      { id: "other", displayName: "Empresa B", role: "CHECKER" },
+    ] });
+    function ChoiceProbe() {
+      const { organizationSelectionRequired, organizations, login } = useAuth();
+      return <><span data-testid="choice">{String(organizationSelectionRequired)}</span>
+        <span>{organizations?.[1]?.displayName}</span>
+        <button type="button" onClick={() => void login("ana@example.test", "senha-segura")}>Entrar</button></>;
+    }
+    render(<AuthProvider><ChoiceProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("choice")).toHaveTextContent("false"));
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    await waitFor(() => expect(screen.getByTestId("choice")).toHaveTextContent("true"));
+    expect(screen.getByText("Empresa B")).toBeInTheDocument();
+  });
+  it("recusa restauração quando o contexto organizacional não pode ser validado", async () => {
+    vi.mocked(getCurrentUser).mockResolvedValue(USER);
+    vi.mocked(getOrganizations).mockRejectedValue(new ApiError("AUTH_FORBIDDEN", "Vínculo indisponível."));
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent(/^unauthenticated$/));
+    expect(screen.getByTestId("user")).toBeEmptyDOMElement();
+  });
+
+  it("não autentica conclusão de MFA antes de validar a organização", async () => {
+    vi.mocked(getCurrentUser).mockRejectedValue(new ApiError("AUTH_INVALID_TOKEN", "Sem sessão."));
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent(/^unauthenticated$/));
+    let resolveContext!: (value: Awaited<ReturnType<typeof getOrganizations>>) => void;
+    vi.mocked(getOrganizations).mockReturnValue(new Promise((resolve) => { resolveContext = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "update profile" }));
+    expect(screen.getByTestId("status")).toHaveTextContent(/^loading$/);
+    expect(screen.getByTestId("user")).toBeEmptyDOMElement();
+    await act(async () => resolveContext({ activeOrganizationId: "legacy", organizations: [
+      { id: "legacy", displayName: "Empresa fictícia", role: "ADMIN" },
+    ] }));
+    expect(screen.getByTestId("status")).toHaveTextContent(/^authenticated$/);
+  });
+
+  it("remove a sessão local se a revalidação após editar o perfil falhar", async () => {
+    vi.mocked(getCurrentUser).mockResolvedValue(USER);
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent(/^authenticated$/));
+    vi.mocked(getOrganizations).mockRejectedValue(new ApiError("AUTH_FORBIDDEN", "Vínculo revogado."));
+    fireEvent.click(screen.getByRole("button", { name: "update profile" }));
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent(/^unauthenticated$/));
+    expect(screen.getByTestId("user")).toBeEmptyDOMElement();
+  });
+
 });

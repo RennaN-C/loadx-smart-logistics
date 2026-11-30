@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -30,10 +31,31 @@ IMPORT_CONSTRAINTS = {
 class RegistrationImport(Base):
     __tablename__ = "registration_imports"
     __table_args__ = (
-        UniqueConstraint("recorded_by", "event_id"),
+        UniqueConstraint(
+            "organization_id",
+            "recorded_by",
+            "event_id",
+            name="uq_registration_imports__organization_event",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "recorded_by"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_registration_imports__organization_actor",
+            ondelete="RESTRICT",
+        ),
         Index(
             "ix_registration_imports__entity_recorded",
+            "organization_id",
             "entity_type",
+            "recorded_at",
+            "id",
+        ),
+        Index(
+            "ix_registration_imports__organization_recorded",
+            "organization_id",
             "recorded_at",
             "id",
         ),
@@ -41,6 +63,9 @@ class RegistrationImport(Base):
         *(CheckConstraint(sql, name=name) for name, sql in IMPORT_CONSTRAINTS.items()),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     entity_type: Mapped[str] = mapped_column(String(16), nullable=False)
     recorded_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False

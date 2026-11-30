@@ -42,6 +42,8 @@ from app.modules.load_planning.distribution_models import (
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.models import LoadingSession
 from app.modules.orders.models import Order, OrderItem
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.trucks.models import (
@@ -110,6 +112,7 @@ def create_user(
     )
     db.add(user)
     db.flush()
+    OrganizationMembershipRepository(db).sync_legacy_membership(user)
     return user
 
 
@@ -508,6 +511,7 @@ def test_receipt_fails_closed_for_incomplete_legacy_history(
     else:
         db_session.add(
             StatusHistory(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 entity_type="DELIVERY",
                 entity_id=delivery.id,
                 old_status="IN_DELIVERY",

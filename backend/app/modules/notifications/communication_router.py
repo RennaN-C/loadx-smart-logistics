@@ -6,8 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResponse, Pagination
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_any_permission
+from app.modules.auth.dependencies import get_organization_db, require_any_permission
 from app.modules.notifications.communication_schemas import DeliveryCommunicationRead
 from app.modules.notifications.communication_service import DeliveryCommunicationService
 from app.modules.users.models import User
@@ -25,7 +24,7 @@ def list_delivery_communications(
     delivery_id: uuid.UUID,
     pagination: Pagination,
     current_user: Reader,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
 ) -> PageResponse[DeliveryCommunicationRead]:
     return DeliveryCommunicationService(db).list_for_delivery(
         delivery_id, current_user, pagination

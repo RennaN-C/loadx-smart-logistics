@@ -102,6 +102,19 @@ class AuthService:
         user = self.user_service.lock_account(user.id)
         if not user.active or user.password_hash != expected_hash:
             raise AuthInvalidCredentialsError
+        if (
+            self.auth_sessions.organization_contexts.repository.active_organization_id_for_user(
+                user.id
+            )
+            is None
+        ):
+            self._reject_failed_login(
+                data.email,
+                client_ip,
+                known_account=True,
+                privileged_account=user.role in {"ADMIN", "LOGISTICS_MANAGER"},
+            )
+            raise AuthInvalidCredentialsError
         if updated_hash is not None:
             user = self.user_service.upgrade_password_hash(user, updated_hash)
         verified_hash = updated_hash or expected_hash

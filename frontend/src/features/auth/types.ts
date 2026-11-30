@@ -15,6 +15,12 @@ export interface AuthenticatedUser {
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
+export interface OrganizationOption {
+  id: string;
+  displayName: string;
+  role: Role;
+}
+
 export interface AuthContextValue {
   status: AuthStatus;
   user: AuthenticatedUser | null;
@@ -24,4 +30,8 @@ export interface AuthContextValue {
   pendingMfa?: MfaChallenge;
   beginMfa?: (challenge: MfaChallenge | undefined) => void;
   accountNotice?: "password-changed" | "session-revoked";
+  organizations?: readonly OrganizationOption[];
+  activeOrganizationId?: string | null;
+  organizationSelectionRequired?: boolean;
+  switchOrganization?: (organizationId: string) => Promise<void>;
 }

@@ -10,6 +10,7 @@ from app.modules.deliveries.service import TripService
 from app.modules.drivers.models import Driver
 from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.orders.models import Order
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import StatusHistory
 from tests.integration.test_deliveries_api import (
     SessionFactory,
@@ -307,6 +308,7 @@ def test_receipt_never_fabricates_incomplete_legacy_completion(
         else:
             db.add(
                 StatusHistory(
+                    organization_id=LEGACY_ORGANIZATION_ID,
                     entity_type="DELIVERY",
                     entity_id=history.entity_id,
                     old_status="IN_DELIVERY",

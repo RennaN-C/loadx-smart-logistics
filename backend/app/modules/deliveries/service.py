@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
 from app.database.integrity import get_integrity_constraint_name
+from app.database.tenancy import organization_id_for
 from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.deliveries.models import (
     DELIVERY_STATUS_VALUES,
@@ -131,21 +132,24 @@ class TripService:
         self,
         db: Session,
         *,
+        organization_id: uuid.UUID | None = None,
         loading_reference_service: LoadingReferenceService | None = None,
         notification_service: OperationalNotificationService | None = None,
     ) -> None:
         self.db = db
-        self.repository = TripRepository(db)
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
+        self.repository = TripRepository(db, organization_id)
         self.driver_service = DriverService(db)
-        self.load_plan_reference_service = LoadPlanReferenceService(db)
+        self.load_plan_reference_service = LoadPlanReferenceService(db, organization_id)
         self.loading_reference_service = (
-            loading_reference_service or LoadingReferenceService(db)
+            loading_reference_service or LoadingReferenceService(db, organization_id)
         )
         self.notification_service = (
             notification_service or OperationalNotificationService()
         )
         self.order_service = OrderService(db)
-        self.status_history_service = StatusHistoryService(db)
+        self.status_history_service = StatusHistoryService(db, organization_id)
         self.truck_service = TruckService(db)
 
     def get_trip(
@@ -236,6 +240,7 @@ class TripService:
                 )
 
             trip = Trip(
+                organization_id=self.organization_id,
                 load_plan_id=load_plan.id,
                 driver_id=driver.id,
                 status="SCHEDULED",

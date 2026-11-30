@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.integrations.external_commands import (
     BoundExternalActorResolver,
     HmacExternalAuthenticator,
+    HmacIntegrationRegistryAuthenticator,
     TrustedIntegration,
 )
 from app.modules.external_commands.service import ExternalCommandService
@@ -31,20 +32,51 @@ class InboundWebhookRuntime:
 def build_inbound_webhook(settings: Settings) -> InboundWebhookRuntime | None:
     if not settings.inbound_webhook_enabled:
         return None
-    # Settings rejects enabled configurations without this exclusive key.
-    assert settings.inbound_webhook_signing_key is not None
-    authenticator = HmacExternalAuthenticator(
-        TrustedIntegration(
-            INBOUND_INTEGRATION_ID, frozenset(settings.inbound_webhook_capabilities)
-        ),
-        settings.inbound_webhook_signing_key,
-    )
-    resolver = BoundExternalActorResolver(
-        {
-            (INBOUND_INTEGRATION_ID, subject): actor_id
-            for subject, actor_id in settings.inbound_webhook_bindings.items()
-        }
-    )
+    if settings.inbound_webhook_integrations:
+        authenticators = []
+        bindings = {}
+        for configured in settings.inbound_webhook_integrations:
+            integration = TrustedIntegration(
+                configured.integration_id,
+                configured.capabilities,
+                organization_id=configured.organization_id,
+            )
+            authenticators.append(
+                HmacExternalAuthenticator(integration, configured.signing_key)
+            )
+            bindings.update(
+                {
+                    (
+                        configured.organization_id,
+                        configured.integration_id,
+                        subject,
+                    ): actor_id
+                    for subject, actor_id in configured.bindings.items()
+                }
+            )
+        authenticator = HmacIntegrationRegistryAuthenticator(authenticators)
+        resolver = BoundExternalActorResolver(bindings)
+    else:
+        # Backward-compatible single integration, still explicitly server-bound.
+        assert settings.inbound_webhook_signing_key is not None
+        authenticator = HmacExternalAuthenticator(
+            TrustedIntegration(
+                INBOUND_INTEGRATION_ID,
+                frozenset(settings.inbound_webhook_capabilities),
+                organization_id=settings.inbound_webhook_organization_id,
+            ),
+            settings.inbound_webhook_signing_key,
+        )
+        resolver = BoundExternalActorResolver(
+            {
+                (
+                    settings.inbound_webhook_organization_id,
+                    INBOUND_INTEGRATION_ID,
+                    subject,
+                ): actor_id
+                for subject, actor_id in settings.inbound_webhook_bindings.items()
+            }
+        )
     engine = create_engine(
         settings.database_url,
         pool_size=MAX_IN_FLIGHT,

@@ -82,15 +82,27 @@ def get_current_user(
     current_session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
-    if current_session.user.role == "CUSTOM":
-        from app.modules.users.service import UserService
+    from app.database.tenancy import bind_organization
+    from app.modules.access_profiles.service import ProfileService
+    from app.modules.organizations.service import OrganizationActor
 
-        user = UserService(db).get_user_for_authorization(current_session.user.id)
-        db.refresh(current_session.auth_session)
-        if current_session.auth_session.revoked_at is not None:
-            raise ApiError(401, "AUTH_INVALID_TOKEN", INVALID_SESSION_MESSAGE)
-        return user
-    return current_session.user
+    context = current_session.organization_context
+    bind_organization(db, context.organization_id)
+    user = OrganizationActor(current_session.user, context)
+    ProfileService(db).resolve(user, lock=True)
+    if not user.active:
+        raise ApiError(401, "AUTH_INVALID_TOKEN", INVALID_SESSION_MESSAGE)
+    return user
+
+
+def get_organization_db(
+    current_session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Session:
+    from app.database.tenancy import bind_organization
+
+    bind_organization(db, current_session.organization_context.organization_id)
+    return db
 
 
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:

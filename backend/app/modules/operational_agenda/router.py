@@ -8,8 +8,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_any_permission
+from app.modules.auth.dependencies import get_organization_db, require_any_permission
 from app.modules.operational_agenda.schemas import AgendaKind, OperationalAgendaRead
 from app.modules.operational_agenda.service import (
     AgendaFilters,
@@ -21,7 +20,7 @@ router = APIRouter(prefix="/operations", tags=["operations"])
 Reader = Annotated[
     User, Depends(require_any_permission("loadx.trips.read", "loadx.trips.own"))
 ]
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_organization_db)]
 
 
 @router.get(

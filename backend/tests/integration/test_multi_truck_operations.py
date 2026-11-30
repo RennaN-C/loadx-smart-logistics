@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.load_planning.reference_service import LoadPlanReferenceService
 from app.modules.orders.models import Order
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.service import StatusHistoryService
 from tests.integration.oc90_helpers import seed_multi_flow
@@ -138,6 +139,7 @@ def test_database_rejects_inconsistent_direct_writes(multi, mutation):
             if mutation in {"wrong_part", "no_part", "unknown_part", "wrong_order"}:
                 db.add(
                     Delivery(
+                        organization_id=LEGACY_ORGANIZATION_ID,
                         trip_id=uuid.UUID(trip["id"]),
                         order_id=uuid.uuid4()
                         if mutation == "wrong_order"
@@ -204,6 +206,7 @@ def test_duplicate_part_order_is_rejected_and_downgrade_preserves_legs(
     with s.factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(s.trips[0]["id"]),
                 order_id=uuid.UUID(s.order["id"]),
                 distribution_part_id=uuid.UUID(s.parts[0]["id"]),
@@ -322,6 +325,7 @@ def test_order_without_volumes_in_part_is_rejected_by_database(multi):
     with s.factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(trip["id"]),
                 order_id=uuid.UUID(other["id"]),
                 distribution_part_id=uuid.UUID(s.parts[0]["id"]),
@@ -425,6 +429,7 @@ def test_legacy_unique_order_survives_across_different_trips(client, session_fac
     with session_factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(second["id"]),
                 order_id=uuid.UUID(first["deliveries"][0]["order_id"]),
                 status="PENDING",
@@ -497,7 +502,42 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
         oc94_reconcile = import_module(
             "migrations.versions.20261021_0034_operated_distribution_reconciliation"
         )
+        tenant_trips = import_module("migrations.versions.20261126_0049_scope_trips")
+        tenant_deliveries = import_module(
+            "migrations.versions.20261128_0050_scope_deliveries"
+        )
+        tenant_events = import_module(
+            "migrations.versions.20261128_0051_scope_delivery_trip_events"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).downgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).downgrade()
+            tenant_events.downgrade()
+            tenant_deliveries.downgrade()
+            tenant_trips.downgrade()
             oc94_reconcile.downgrade()
             oc94_pause.downgrade()
             oc94.downgrade()
@@ -522,6 +562,34 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
             oc94.upgrade()
             oc94_pause.upgrade()
             oc94_reconcile.upgrade()
+            tenant_trips.upgrade()
+            tenant_deliveries.upgrade()
+            tenant_events.upgrade()
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).upgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).upgrade()
         assert db.get(Delivery, delivery_id).distribution_part_id == uuid.UUID(
             s.parts[0]["id"]
         )
@@ -534,7 +602,7 @@ def test_migration_backfills_operated_single_part_and_preserves_legacy(
         assert set(db.scalars(select(StatusHistory.id)).all()) == set(before)
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261115_0044"
+            == "20261130_0060"
         )
 
 
@@ -668,6 +736,7 @@ def test_database_rejects_valid_part_from_another_distribution(multi):
     with s.factory() as db:
         db.add(
             Delivery(
+                organization_id=LEGACY_ORGANIZATION_ID,
                 trip_id=uuid.UUID(trip["id"]),
                 order_id=uuid.UUID(s.order["id"]),
                 distribution_part_id=uuid.UUID(distribution["parts"][0]["id"]),
@@ -734,7 +803,9 @@ def test_loading_start_rechecks_operational_boundary_for_stale_session(
     # Recheck startup even if a stale session was persisted outside the service.
     with session_factory() as db:
         loading = LoadingSession(
-            load_plan_id=uuid.UUID(s.parts[0]["load_plan"]["id"]), status="PENDING"
+            organization_id=LEGACY_ORGANIZATION_ID,
+            load_plan_id=uuid.UUID(s.parts[0]["load_plan"]["id"]),
+            status="PENDING",
         )
         db.add(loading)
         db.commit()
@@ -786,7 +857,42 @@ def test_upgrade_rejects_inconsistent_old_delivery_without_losing_data(multi):
         oc94_reconcile = import_module(
             "migrations.versions.20261021_0034_operated_distribution_reconciliation"
         )
+        tenant_trips = import_module("migrations.versions.20261126_0049_scope_trips")
+        tenant_deliveries = import_module(
+            "migrations.versions.20261128_0050_scope_deliveries"
+        )
+        tenant_events = import_module(
+            "migrations.versions.20261128_0051_scope_delivery_trip_events"
+        )
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).downgrade()
+            import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0053_scope_operational_attachments"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261128_0052_scope_occurrences"
+            ).downgrade()
+            tenant_events.downgrade()
+            tenant_deliveries.downgrade()
+            tenant_trips.downgrade()
             oc94_reconcile.downgrade()
             oc94_pause.downgrade()
             oc94.downgrade()

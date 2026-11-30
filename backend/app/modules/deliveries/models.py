@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -24,6 +25,19 @@ DELIVERY_STATUS_VALUES = ("PENDING", "IN_DELIVERY", "DELIVERED", "CANCELED")
 class Trip(Base):
     __tablename__ = "trips"
     __table_args__ = (
+        UniqueConstraint("organization_id", "id", name="uq_trips__organization_id"),
+        ForeignKeyConstraint(
+            ["organization_id", "load_plan_id"],
+            ["load_plans.organization_id", "load_plans.id"],
+            name="fk_trips__organization_plan",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "driver_id"],
+            ["drivers.organization_id", "drivers.id"],
+            name="fk_trips__organization_driver",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "status IN ('SCHEDULED','IN_ROUTE','INTERRUPTED','FINISHED','CANCELED')",
             name="status_allowed",
@@ -39,6 +53,9 @@ class Trip(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     load_plan_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("load_plans.id", ondelete="RESTRICT"), nullable=False, unique=True
     )
@@ -59,6 +76,7 @@ class Trip(Base):
     )
     deliveries: Mapped[list["Delivery"]] = relationship(
         back_populates="trip",
+        foreign_keys="Delivery.trip_id",
         order_by="Delivery.sequence, Delivery.id",
         passive_deletes="all",
     )
@@ -67,6 +85,33 @@ class Trip(Base):
 class Delivery(Base):
     __tablename__ = "deliveries"
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "id",
+            "trip_id",
+            name="uq_deliveries__organization_id_trip",
+        ),
+        UniqueConstraint(
+            "organization_id", "id", name="uq_deliveries__organization_id"
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "trip_id"],
+            ["trips.organization_id", "trips.id"],
+            name="fk_deliveries__organization_trip",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "order_id"],
+            ["orders.organization_id", "orders.id"],
+            name="fk_deliveries__organization_order",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "distribution_part_id"],
+            ["load_distribution_parts.organization_id", "load_distribution_parts.id"],
+            name="fk_deliveries__organization_part",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("trip_id", "order_id", name="uq_deliveries__trip_order"),
         UniqueConstraint("trip_id", "sequence", name="uq_deliveries__trip_sequence"),
         Index(
@@ -103,6 +148,9 @@ class Delivery(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False
+    )
     trip_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("trips.id", ondelete="RESTRICT"), nullable=False, index=True
     )
@@ -121,4 +169,6 @@ class Delivery(Base):
     )
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    trip: Mapped[Trip] = relationship(back_populates="deliveries")
+    trip: Mapped[Trip] = relationship(
+        back_populates="deliveries", foreign_keys=[trip_id]
+    )

@@ -6,8 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import Pagination
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import get_current_user
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_current_user,
+    get_organization_db,
+)
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.notifications.inbox_service import InboxService
 from app.modules.notifications.schemas import (
     Category,
@@ -30,8 +34,11 @@ router = APIRouter(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def get_inbox_service(db: Annotated[Session, Depends(get_db)]) -> InboxService:
-    return InboxService(db)
+def get_inbox_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+) -> InboxService:
+    return InboxService(db, organization_id=session.auth_session.active_organization_id)
 
 
 Inbox = Annotated[InboxService, Depends(get_inbox_service)]

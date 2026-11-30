@@ -38,6 +38,7 @@ from app.modules.orders.service import (
     OrderService,
     OrderStatusTransitionNotAllowedError,
 )
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.service import StatusHistoryChangedByNotFoundError
@@ -85,6 +86,8 @@ def create_manager(db: Session) -> User:
         active=True,
     )
     db.add(manager)
+    db.flush()
+    OrganizationMembershipRepository(db).sync_legacy_membership(manager)
     db.commit()
     db.refresh(manager)
     return manager

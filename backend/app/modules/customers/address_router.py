@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
+from app.modules.auth.dependencies import get_organization_db
 from app.modules.customers.address_schemas import (
     CustomerAddressCreate,
     CustomerAddressRead,
@@ -25,7 +25,7 @@ router = APIRouter(
 
 
 def get_customer_address_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
 ) -> CustomerAddressService:
     return CustomerAddressService(db)
 

@@ -28,6 +28,7 @@ from app.modules.notifications.outbox_models import (
 from app.modules.notifications.outbox_repository import OutboxRepository
 from app.modules.notifications.outbox_service import OutboxService
 from app.modules.notifications.worker import process_one
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
@@ -77,7 +78,7 @@ def due(s, identifier):
 
 def retry(s, identifier, command=None):
     with s.factory() as db:
-        return OutboxService(db).retry(
+        return OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID).retry(
             identifier, command or uuid.uuid4(), db.get(User, s.actors["admin"])
         )
 
@@ -393,6 +394,45 @@ def test_api_paging_source_sanitization_csrf_and_idempotency(client, queued):
     )
 
 
+@pytest.mark.parametrize("has_organization", [False, True])
+def test_outbox_admin_api_rejects_missing_or_mismatched_session_owner(
+    client, queued, has_organization
+):
+    s, identifier, _ = queued
+    headers = issue_session_headers(s.factory, s.actors["admin"])
+    with s.factory() as db:
+        session = db.scalar(
+            select(AuthSession)
+            .where(AuthSession.user_id == s.actors["admin"])
+            .order_by(AuthSession.created_at.desc())
+            .limit(1)
+        )
+        session_id = session.id
+        session.authorization_organization_id = (
+            uuid.uuid4() if has_organization else None
+        )
+        db.commit()
+    for suffix in (
+        "",
+        "/summary",
+        f"/{identifier}",
+        f"/{identifier}/attempts",
+        f"/{identifier}/source",
+    ):
+        response = client.get(BASE + suffix, headers=headers)
+        assert response.status_code == 401, response.text
+        assert response.json()["code"] == "AUTH_INVALID_TOKEN"
+    result = client.post(
+        f"{BASE}/{identifier}/retry",
+        headers=headers,
+        json={"command_id": str(uuid.uuid4())},
+    )
+    assert result.status_code == 401, result.text
+    assert result.json()["code"] == "AUTH_INVALID_TOKEN"
+    with s.factory() as db:
+        assert db.get(AuthSession, session_id).revoked_at is not None
+
+
 def test_simultaneous_manual_commands_only_one_reset_and_audit(queued, monkeypatch):
     s, identifier, _ = queued
     transport = Mock()
@@ -538,7 +578,7 @@ def test_pagination_is_deterministic_empty_pages_keep_totals(queued):
     for _ in range(3):
         register(s)
     with s.factory() as db:
-        service = OutboxService(db)
+        service = OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
         asc = service.list_events(
             PaginationParams(1, 2, "asc"), status=None, event_type=None
         )
@@ -593,7 +633,7 @@ def test_same_manual_command_concurrent_replay_has_one_audit(queued):
 def test_service_rejects_non_admin_and_command_reuse_on_other_event(queued):
     s, identifier, _ = queued
     with s.factory() as db:
-        service = OutboxService(db)
+        service = OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
         command_id = uuid.uuid4()
         actor = db.get(User, s.actors["manager"])
         with pytest.raises(ApiError) as denied:

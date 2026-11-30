@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
 from app.core.pagination import PaginationParams, to_page_response
+from app.database.tenancy import bind_organization
 from app.integrations.outbox import (
     DeliveryEnvelope,
     OutboxTransport,
@@ -41,9 +42,18 @@ def retry_delay(
 
 
 class OutboxService:
-    def __init__(self, db: Session) -> None:
+    def __init__(
+        self, db: Session, *, organization_id: uuid.UUID | None = None
+    ) -> None:
         self.db = db
-        self.repository = OutboxRepository(db)
+        self.organization_id = organization_id
+        self.repository = OutboxRepository(db, organization_id=organization_id)
+
+    def _require_scope(self) -> None:
+        if self.organization_id is None:
+            raise ValueError(
+                "organization context is required for outbox administration"
+            )
 
     def stage(self, notification: OperationalNotification) -> None:
         self.repository.stage(notification)
@@ -58,6 +68,7 @@ class OutboxService:
         event = self.repository.next_due()
         if event is None:
             return None
+        bind_organization(self.db, event.organization_id)
         now = self.repository.now()
         if event.status == "PROCESSING":
             self._finish(event, "UNCERTAIN", "LEASE_EXPIRED", now)
@@ -114,6 +125,7 @@ class OutboxService:
         cap_seconds: int,
     ) -> bool:
         event = self._get(claim.event_id, lock=True)
+        bind_organization(self.db, event.organization_id)
         now = self.repository.now()
         if event.status != "PROCESSING" or event.generation != claim.generation:
             return False
@@ -153,6 +165,7 @@ class OutboxService:
             )
 
     def list_events(self, pagination, **filters):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import EventRead
 
         result = self.repository.list(pagination, **filters)
@@ -161,6 +174,7 @@ class OutboxService:
         )
 
     def summary(self):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import QueueSummary
 
         rows = self.repository.summary()
@@ -176,11 +190,13 @@ class OutboxService:
         )
 
     def detail(self, identifier):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import EventRead
 
         return EventRead.model_validate(self._get(identifier))
 
     def attempts(self, identifier, pagination: PaginationParams):
+        self._require_scope()
         from app.modules.notifications.outbox_schemas import AttemptRead
 
         self._get(identifier)
@@ -190,6 +206,7 @@ class OutboxService:
         )
 
     def source(self, identifier, actor):
+        self._require_scope()
         event = self._get(identifier)
         notification = OperationalNotificationRepository(self.db).get(
             event.notification_id
@@ -198,6 +215,7 @@ class OutboxService:
         return f"/trips/{notification.trip_id}"
 
     def retry(self, identifier, command_id, actor):
+        self._require_scope()
         try:
             actor = UserService(self.db).get_user_for_authorization(actor.id)
             if not actor.active or actor.role != "ADMIN":
@@ -234,7 +252,9 @@ class OutboxService:
             # Adopted legacy attempts use generation 0; skip re-adoption on manual retry.
             if event.generation == 0:
                 event.generation = 1
-            AuditService(self.db).stage_administrative_event(
+            AuditService(
+                self.db, organization_id=event.organization_id
+            ).stage_administrative_event(
                 AuditEventCreate(
                     event_type="OUTBOX_REPROCESSED",
                     entity_type="OUTBOX_EVENT",

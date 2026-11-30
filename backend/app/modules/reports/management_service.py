@@ -10,6 +10,7 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.cancellation_service import TripCancellation
 from app.modules.deliveries.exception_models import DeliveryException
 from app.modules.deliveries.interruption_service import TripInterruptionEvent
@@ -95,7 +96,11 @@ class ManagementReportService:
 
     def summary(self, requested: ManagementFilters) -> ManagementSummary:
         filters = validate_window(requested)
-        trip_scope = select(Trip.id).join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+        trip_scope = (
+            select(Trip.id)
+            .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
+            .where(Trip.organization_id == organization_id_for(self.db))
+        )
         if filters.driver_id is not None:
             trip_scope = trip_scope.where(Trip.driver_id == filters.driver_id)
         if filters.truck_id is not None:

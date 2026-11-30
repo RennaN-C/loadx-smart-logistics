@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
 from app.database.integrity import get_integrity_constraint_name
+from app.database.tenancy import organization_id_for
 from app.modules.status_history.models import AuditEvent, StatusHistory
 from app.modules.status_history.repository import (
     AuditEntryRecord,
@@ -33,9 +34,10 @@ class AuditInvalidPeriodError(Exception):
 
 
 class StatusHistoryService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
+        organization_id = organization_id_for(db, organization_id)
         self.db = db
-        self.repository = StatusHistoryRepository(db)
+        self.repository = StatusHistoryRepository(db, organization_id)
         self.user_repository = UserRepository(db)
 
     def list_status_history(
@@ -77,16 +79,21 @@ class StatusHistoryService:
             self.db.refresh(status_history)
         except IntegrityError as exc:
             self.db.rollback()
-            if get_integrity_constraint_name(exc) == "fk_status_history__users":
+            if get_integrity_constraint_name(exc) in {
+                "fk_status_history__users",
+                "fk_status_history__org_actor",
+            }:
                 raise StatusHistoryChangedByNotFoundError from exc
             raise
         return status_history
 
 
 class AuditService:
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
+        self._implicit_organization = organization_id is None
+        organization_id = organization_id_for(db, organization_id)
         self.db = db
-        self.repository = StatusHistoryRepository(db)
+        self.repository = StatusHistoryRepository(db, organization_id)
         self.user_repository = UserRepository(db)
 
     def list_entries(
@@ -128,7 +135,19 @@ class AuditService:
             actor_id=data.actor_id,
             changed_fields=",".join(data.changed_fields),
         )
-        return self.repository.add_audit_event(event)
+        repository = self.repository
+        if self._implicit_organization and data.entity_type == "USER":
+            from app.database.tenancy import SCOPE_KEY
+            from app.modules.organizations.repository import (
+                OrganizationMembershipRepository,
+            )
+
+            owner = self.db.info.get(SCOPE_KEY) or OrganizationMembershipRepository(
+                self.db
+            ).active_organization_id_for_user(data.actor_id)
+            if owner is not None:
+                repository = StatusHistoryRepository(self.db, owner)
+        return repository.add_audit_event(event)
 
     @staticmethod
     def _normalize_datetime(value: datetime | None) -> datetime | None:

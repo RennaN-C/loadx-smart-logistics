@@ -7,8 +7,13 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_any_permission, require_permission
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_organization_db,
+    require_any_permission,
+    require_permission,
+)
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.cancellation_preflight import (
     TripCancellationPreflight,
     TripCancellationPreflightService,
@@ -37,8 +42,18 @@ Reader = Annotated[
 Operator = Annotated[
     User, Depends(require_any_permission("loadx.deliveries.manage", "loadx.trips.own"))
 ]
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_organization_db)]
 Manager = Annotated[User, Depends(require_permission("loadx.trips.manage"))]
+
+
+def get_operational_organization(
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
+) -> uuid.UUID:
+    organization_id = session.auth_session.active_organization_id
+    return organization_id
+
+
+Organization = Annotated[uuid.UUID, Depends(get_operational_organization)]
 
 
 @router.get(
@@ -47,9 +62,9 @@ Manager = Annotated[User, Depends(require_permission("loadx.trips.manage"))]
     responses=openapi_error_responses(401, 403, 404, 422),
 )
 def list_delivery_exceptions(
-    delivery_id: uuid.UUID, current_user: Reader, db: Db
+    delivery_id: uuid.UUID, current_user: Reader, db: Db, organization_id: Organization
 ) -> list[DeliveryExceptionRead]:
-    return DeliveryExceptionService(db).list_for_delivery(
+    return DeliveryExceptionService(db, organization_id).list_for_delivery(
         delivery_id, current_user=current_user
     )
 
@@ -65,8 +80,9 @@ def record_delivery_exception(
     response: Response,
     current_user: Operator,
     db: Db,
+    organization_id: Organization,
 ) -> DeliveryExceptionRead:
-    result, created = DeliveryExceptionService(db).register(
+    result, created = DeliveryExceptionService(db, organization_id).register(
         delivery_id, data, current_user=current_user
     )
     response.status_code = 201 if created else 200
@@ -79,10 +95,10 @@ def record_delivery_exception(
     responses=openapi_error_responses(401, 403, 404, 422),
 )
 def trip_cancellation_preflight(
-    trip_id: uuid.UUID, current_user: Manager, db: Db
+    trip_id: uuid.UUID, current_user: Manager, db: Db, organization_id: Organization
 ) -> TripCancellationPreflight:
     """Eligibility only. It never cancels a trip or releases reservations."""
-    return TripCancellationPreflightService(db).assess(
+    return TripCancellationPreflightService(db, organization_id).assess(
         trip_id, current_user=current_user
     )
 
@@ -97,9 +113,12 @@ def cancel_scheduled_trip(
     data: TripCancellationRequest,
     current_user: Manager,
     db: Db,
+    organization_id: Organization,
 ) -> TripCancellationRead:
     """Cancel atomically after revalidating the current physical state."""
-    return TripCancellationService(db).cancel(trip_id, data, current_user=current_user)
+    return TripCancellationService(db, organization_id).cancel(
+        trip_id, data, current_user=current_user
+    )
 
 
 @router.get(
@@ -108,9 +127,11 @@ def cancel_scheduled_trip(
     responses=openapi_error_responses(401, 403, 404, 422, 500),
 )
 def get_trip_interruptions(
-    trip_id: uuid.UUID, current_user: Manager, db: Db
+    trip_id: uuid.UUID, current_user: Manager, db: Db, organization_id: Organization
 ) -> list[TripInterruptionRead]:
-    return TripInterruptionService(db).history_for(trip_id, user=current_user)
+    return TripInterruptionService(db, organization_id).history_for(
+        trip_id, user=current_user
+    )
 
 
 @router.post(
@@ -123,8 +144,9 @@ def interrupt_trip(
     data: TripInterruptionRequest,
     current_user: Manager,
     db: Db,
+    organization_id: Organization,
 ) -> TripInterruptionRead:
-    return TripInterruptionService(db).transition(
+    return TripInterruptionService(db, organization_id).transition(
         trip_id, data, user=current_user, action="INTERRUPTED"
     )
 
@@ -139,7 +161,8 @@ def resume_trip(
     data: TripInterruptionRequest,
     current_user: Manager,
     db: Db,
+    organization_id: Organization,
 ) -> TripInterruptionRead:
-    return TripInterruptionService(db).transition(
+    return TripInterruptionService(db, organization_id).transition(
         trip_id, data, user=current_user, action="RESUMED"
     )

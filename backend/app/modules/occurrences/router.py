@@ -6,9 +6,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.integrations.whatsapp import WhatsAppProvider, get_whatsapp_provider
-from app.modules.auth.dependencies import require_any_permission
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_organization_db,
+    require_any_permission,
+)
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
 from app.modules.occurrences.schemas import OccurrenceCreate, OccurrenceRead
@@ -37,11 +41,14 @@ OCCURRENCE_SERVICE_ERRORS = (
 
 
 def get_occurrence_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     provider: Annotated[WhatsAppProvider, Depends(get_whatsapp_provider)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> OccurrenceService:
+    organization_id = session.auth_session.active_organization_id
     return OccurrenceService(
         db,
+        organization_id=organization_id,
         notification_service=OperationalNotificationService(provider),
     )
 

@@ -5,6 +5,7 @@ import unicodedata
 from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.customers.models import Customer
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.load_planning.distribution_models import LoadDistribution
@@ -77,7 +78,11 @@ class AssistantMetricsRepository:
             select(
                 Delivery.order_id, func.max(Delivery.delivered_at).label("completed_at")
             )
-            .where(Delivery.status == "DELIVERED")
+            .join(Trip, Trip.id == Delivery.trip_id)
+            .where(
+                Delivery.status == "DELIVERED",
+                Trip.organization_id == organization_id_for(self.db),
+            )
             .group_by(Delivery.order_id)
             .subquery()
         )
@@ -96,6 +101,7 @@ class AssistantMetricsRepository:
             .join(Trip, Trip.id == Delivery.trip_id)
             .where(
                 Trip.started_at >= start,
+                Trip.organization_id == organization_id_for(self.db),
                 Trip.started_at < end,
                 Delivery.status != "CANCELED",
             )
@@ -103,7 +109,9 @@ class AssistantMetricsRepository:
         legs = (
             select(func.count(Delivery.id))
             .join(Order, Order.id == Delivery.order_id)
+            .join(Trip, Trip.id == Delivery.trip_id)
             .where(
+                Trip.organization_id == organization_id_for(self.db),
                 Delivery.delivered_at >= start,
                 Delivery.delivered_at < end,
                 Delivery.status == "DELIVERED",
@@ -136,7 +144,11 @@ class AssistantMetricsRepository:
         }
 
     def fleet(self, start, end) -> dict:
-        trips = select(Trip.id).where(Trip.started_at >= start, Trip.started_at < end)
+        trips = select(Trip.id).where(
+            Trip.started_at >= start,
+            Trip.started_at < end,
+            Trip.organization_id == organization_id_for(self.db),
+        )
         plan_ids = select(Trip.load_plan_id).where(Trip.id.in_(trips)).distinct()
         plans = self.db.execute(
             select(
@@ -148,7 +160,9 @@ class AssistantMetricsRepository:
             ).where(LoadPlan.id.in_(plan_ids))
         ).one()
         finished = select(func.count(Trip.id)).where(
-            Trip.finished_at >= start, Trip.finished_at < end
+            Trip.organization_id == organization_id_for(self.db),
+            Trip.finished_at >= start,
+            Trip.finished_at < end,
         )
         return {
             "trips_started": int(
@@ -177,6 +191,8 @@ class AssistantMetricsRepository:
             "currently_canceled_distributions_created_in_period": int(
                 self.db.scalar(
                     select(func.count(LoadDistribution.id)).where(
+                        LoadDistribution.organization_id
+                        == organization_id_for(self.db),
                         LoadDistribution.status == "CANCELED",
                         LoadDistribution.created_at >= start,
                         LoadDistribution.created_at < end,
@@ -190,6 +206,7 @@ class AssistantMetricsRepository:
         return self.db.execute(
             select(LoadDistribution.id, LoadDistribution.created_at)
             .where(
+                LoadDistribution.organization_id == organization_id_for(self.db),
                 LoadDistribution.status == "CANCELED",
                 LoadDistribution.created_at >= start,
                 LoadDistribution.created_at < end,

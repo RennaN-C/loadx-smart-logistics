@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.load_planning.distribution_repository import LoadDistributionRepository
 from app.modules.load_planning.optimizer.contracts import VolumeIdentity
 from app.modules.load_planning.repository import LoadPlanRepository
@@ -45,9 +46,10 @@ class DistributionOrderReference:
 class LoadPlanReferenceService:
     """Public cross-module queries owned by load planning."""
 
-    def __init__(self, db: Session) -> None:
-        self.repository = LoadPlanRepository(db)
-        self.distributions = LoadDistributionRepository(db)
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
+        organization_id = organization_id_for(db, organization_id)
+        self.repository = LoadPlanRepository(db, organization_id)
+        self.distributions = LoadDistributionRepository(db, organization_id)
 
     def has_order_item_references(
         self,
@@ -66,6 +68,8 @@ class LoadPlanReferenceService:
         if part is None:
             return None
         distribution = self.distributions.get(part.distribution_id)
+        if distribution is None:
+            return None
         return DistributionPartReference(
             distribution_id=distribution.id,
             part_id=part.id,
@@ -118,7 +122,8 @@ class LoadPlanReferenceService:
         if part is not None:
             distribution = self.distributions.get(part.distribution_id)
             operational_ready = (
-                distribution.status in {"APPROVED", "INCOMPLETE"}
+                distribution is not None
+                and distribution.status in {"APPROVED", "INCOMPLETE"}
                 and part.status == "APPROVED"
                 and part.load_plan_id == load_plan_id
             )

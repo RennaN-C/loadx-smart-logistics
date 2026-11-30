@@ -77,6 +77,13 @@ Retenção histórica e cancelamento/reprocessamento estão na ADR-028.
 
 ## OC80 — evidências de entrega
 
+`CONFIRMADO` na candidata `20261129_0055`: `delivery_evidences` persiste
+`organization_id` com FKs compostas para entrega, histórico do recibo e
+memberships de autor/revogador. Uma trigger confere se o recibo corresponde à
+conclusão da entrega. `storage_key` é única e privada. O backfill preserva o
+UUID já usado pelos objetos históricos e novas chaves usam o namespace da
+organização. A idempotência passa a `(organization_id, recorded_by, event_id)`.
+
 `RECOMENDAÇÃO`: ADR-027 propõe delivery_evidences no módulo deliveries, sem mudar
 Delivery/receipt OC78. Migration 20261007_0014 sucede 20261006_0013.
 
@@ -504,6 +511,12 @@ Checklist materializado dos volumes posicionados no plano.
 
 ### `trips`
 
+`CONFIRMADO`: G07-A em preparação local adiciona `organization_id` obrigatório,
+unicidade de referência `(organization_id,id)` e FKs compostas para plano e
+motorista da mesma organização. O backfill só aceita viagens cujos dois pais
+existam na organização legada; preserva IDs, status e timestamps. Não habilita
+segunda empresa nem conclui ownership de entregas/eventos, reservado a G07-B.
+
 Viagens vinculadas ao plano carregado.
 
 - `id`: UUID, PK.
@@ -534,6 +547,20 @@ determinística, usando `id` como desempate na mesma direção.
 ### `deliveries`
 
 Entregas planejadas dentro de uma viagem.
+
+`CONFIRMADO` na candidata `20261128_0050`: `organization_id` é obrigatório e
+referencia, por FKs compostas, a viagem, o pedido e a parte opcional da mesma
+organização. A chave `(organization_id, id)` é única em entregas e nas partes
+referenciadas. A migration confere a origem legada e a compatibilidade da parte
+com o plano antes do backfill. A FK simples e os triggers de integridade física
+continuam protegendo o histórico e os pedidos já operados.
+
+`CONFIRMADO` na candidata `20261128_0051`: `delivery_exceptions`,
+`trip_interruption_events` e `trip_cancellations` persistem `organization_id`.
+As três tabelas referenciam por FK composta a viagem e a membership do ator.
+Uma exceção também referencia a entrega exata da mesma viagem e organização.
+A idempotência usa organização e chave, com a entrega também compondo a chave
+de exceção. O cancelamento continua único por viagem.
 
 - `id`: UUID, PK.
 - `trip_id`: UUID, FK para `trips.id`, obrigatório.
@@ -577,6 +604,12 @@ dos registros persistidos. O modelo físico aprovado permanece inalterado.
 
 ### `occurrences`
 
+`CONFIRMADO` (G08-B): `organization_id` é obrigatório e deriva da viagem.
+A FK de `(organization_id, trip_id)` valida a viagem. A FK de
+`(organization_id, delivery_id, trip_id)` valida a entrega quando informada.
+`(organization_id, id)` identifica o recurso no escopo. O backfill interrompe
+a migration se a entrega existente pertencer a outra viagem ou organização.
+
 Ocorrências registradas durante carregamento, viagem ou entrega.
 
 - `id`: UUID, PK.
@@ -597,6 +630,12 @@ Ocorrências registradas durante carregamento, viagem ou entrega.
 - `ck_occurrences__description_not_empty` `RECOMENDAÇÃO`.
 
 ### `status_history`
+
+`CONFIRMADO` na candidata `20261129_0054`: `organization_id` é obrigatório e
+`(organization_id, id)` é referenciável. A trigger verifica o dono persistido
+do par `(entity_type, entity_id)` em gravações e troca de escopo. Ator não nulo
+exige membership na organização. A migração valida autoria e origem polimórfica
+sem remover histórico, abortando quando a propriedade não pode ser comprovada.
 
 Histórico auditável de mudanças de status.
 
@@ -798,6 +837,13 @@ Policy tem CHECK PostgreSQL jsonb_typeof(allowed_categories)='array'.
 ## OC110 — anexos operacionais
 
 `CONFIRMADO`: contrato aditivo da Issue #157, detalhado na ADR-033. Tabela
+`CONFIRMADO` na candidata `20261129_0053`: `operational_attachments` persiste
+`organization_id` obrigatório, com `(organization_id, id)` único. FKs compostas
+ligam o anexo ao recurso, ao autor e ao eventual revogador da organização. A
+chave `storage_key` privada e única preserva objetos históricos com o UUID do
+anexo e separa novos objetos por namespace organizacional. A idempotência é
+única em `(organization_id, recorded_by, event_id)`.
+
 `operational_attachments`: UUID `id`, exatamente uma FK RESTRICT entre `order_id`,
 `trip_id`, `delivery_id`, `occurrence_id`; `recorded_by`/`revoked_by` referenciam
 usuários com RESTRICT. `event_id` com UNIQUE por autor permite retry sem outro
@@ -908,6 +954,17 @@ outbox_event_id FK RESTRICT, generation UNIQUE por evento, started_at/finished_a
 result e error_code; outbox_retry_commands fixa UUID idempotente, evento, ator FK
 RESTRICT e data. Auditoria acrescenta OUTBOX_REPROCESSED/OUTBOX_EVENT. Sem payload
 de texto/telefone, sem exclusão automática. Migration 20261020_0027.
+
+`CONFIRMADO` na candidata `20261129_0056`: `operational_notifications`,
+`notification_recipients`, `outbox_events`, `outbox_attempts` e
+`outbox_retry_commands` recebem `organization_id` obrigatório. A migração
+deriva a propriedade da viagem e das relações já persistidas, validando origem,
+destinatário e histórico antes de instalar FKs compostas. Notificações e eventos
+exibem chave `(organization_id, id)`; recibos pessoais exigem membership da mesma
+organização; tentativas e comandos de retry referenciam o evento da mesma
+organização. O downgrade recusa linhas de outra organização. Preferências mistas
+`SECURITY`/operacionais permanecem para revisão própria, sem associar a opção
+global de segurança a uma empresa por fallback.
 
 
 ## OC90 — entrega por perna física
@@ -1024,3 +1081,120 @@ não implementa troca de empresa, onboarding, autorização contextual ou polít
 RLS. Não há segunda organização operacional. As fases seguintes devem adicionar
 tenant ownership a todos os recursos e relações, migrar os repositórios e
 validar acesso cruzado antes de qualquer ativação.
+
+## G05-C — recuperação de otimizações por organização (#476)
+
+`CONFIRMADO`: a expansão `20261126_0045`, após `20261115_0044`, acrescenta
+`optimization_requests.organization_id UUID NOT NULL`, com `DEFAULT` temporário
+da organização legada e `CHECK` que admite somente essa organização. A PK
+`(user_id, request_key)` continua utilizável pelas duas versões da API. FKs
+`RESTRICT` exigem organização e membership `(organization_id, user_id)` existentes.
+A contração `20261126_0046` remove o default e o `CHECK` temporários. A PK passa
+a `(organization_id, user_id, request_key)` e toda gravação fornece o escopo.
+A unicidade global de `distribution_id`, sua FK `RESTRICT`, o hash, a data UTC
+e os identificadores históricos permanecem preservados.
+
+O backfill valida a organização dos pedidos, planos e proveniência dos volumes
+da distribuição antes de atribuir a organização legada. Pais não legados ou
+misturados, ausência de qualquer pai ou membership inexistente interrompem a
+migration, sem correção silenciosa. A validação e o DDL são transacionais;
+o SQL offline contém as mesmas guardas executadas no PostgreSQL.
+
+O downgrade da contração restaura a PK e o default da expansão com histórico
+legado intacto. Se houver dados não legados ou colisão de `(user_id, request_key)`,
+a operação aborta antes de trocar constraints. O downgrade da expansão remove a
+coluna e preserva os dados que existiam antes da expansão.
+
+`PENDENTE DE DEFINIÇÃO` (G06): a FK composta de organização e distribuição exige
+ownership em `load_distributions`; a FK simples existente permanece nesta etapa.
+A aplicação deve validar também os pais da distribuição ao recuperar resultados.
+G05-C não habilita segunda organização operacional nem altera o cálculo físico.
+
+## G06-A — distribuições multi-caminhão por organização (#487)
+
+`CONFIRMADO`: o contrato incremental da migration `20261126_0047`, após
+`20261126_0046`, acrescenta `organization_id UUID NOT NULL` explícito, sem default
+permanente, a `load_distributions`, `load_distribution_orders`,
+`load_distribution_parts` e `load_distribution_volumes`.
+
+| Tabela | Integridade de ownership adicionada |
+|---|---|
+| `load_distributions` | FK `RESTRICT` para organização; FK `(organization_id, created_by)` para membership; UNIQUE `(organization_id, id)` |
+| `load_distribution_orders` | FKs `RESTRICT` para distribuição e pedido da mesma organização; UNIQUE `(organization_id, distribution_id, order_id)` |
+| `load_distribution_parts` | FKs `RESTRICT` para distribuição e plano da mesma organização; UNIQUE `(organization_id, id, distribution_id)` |
+| `load_distribution_volumes` | FKs `RESTRICT` para vínculo distribuição/pedido, parte/distribuição, item e produto da mesma organização |
+
+As FKs, PKs e proveniência tripla anteriores permanecem. Os índices únicos
+parciais de pedido ativo e identidade ativa conservam seus nomes e passam a
+incluir `organization_id` como primeira coluna. A FK composta
+`optimization_requests(organization_id, distribution_id)` aponta para
+`load_distributions(organization_id, id)`, completando a dependência de G05-C.
+
+O preflight bloqueia alterações concorrentes das fontes de ownership e valida
+todos os pedidos, planos, itens e produtos vinculados, inclusive históricos
+inativos. Recusa distribuição sem fonte de ownership, pai não legado ou
+misturado, criador sem membership legada e solicitação de otimização com
+organização divergente. Só após essa prova atribui a organização legada fixa,
+com default temporário removido na mesma transação. Não executa UPDATE nos
+agregados nem desativa triggers; preserva IDs, datas, snapshots, status, claims,
+partição e histórico operacional.
+
+O downgrade recusa qualquer distribuição, filho ou solicitação não legada antes
+de remover constraints. Com dados exclusivamente legados, preserva as linhas e
+restaura os índices anteriores; não apaga registros para viabilizar rollback.
+As guardas são incluídas também no SQL Alembic offline.
+
+`RISCO IDENTIFICADO`: writers anteriores à 0046 não fornecem a organização
+obrigatória. Merge/migration remota exigem aprovação e rollout coordenado com
+interrupção dos writers antigos, sem pressupor compatibilidade entre versões.
+G06-B ainda deve isolar `loading_sessions` e `loading_session_items`; G07–G11,
+RBAC contextual e troca de organização continuam necessários. A segunda empresa
+operacional permanece desabilitada.
+
+## G06-B — carregamento e checklist por organização (#488)
+
+`CONFIRMADO`: a migration local `20261126_0048`, após `20261126_0047`, acrescenta
+`organization_id UUID NOT NULL`, obrigatório e sem default permanente, a
+`loading_sessions` e `loading_session_items`. O checklist também recebe
+`load_plan_id UUID NOT NULL`, derivado exclusivamente do plano de sua sessão.
+O campo é necessário para provar o mesmo plano por FKs, além do mesmo tenant.
+
+| Tabela | Integridade adicionada |
+|---|---|
+| `loading_sessions` | FK `RESTRICT` para organização; FK `(organization_id, load_plan_id)` para plano; UNIQUE `(organization_id, id, load_plan_id)` |
+| `loading_session_items` | FK `RESTRICT` `(organization_id, loading_session_id, load_plan_id)` para sessão; FK `(organization_id, load_plan_id, load_plan_item_id)` para volume do plano |
+| `load_plan_items` | UNIQUE `(organization_id, load_plan_id, id)` para a referência do checklist |
+
+O preflight bloqueia alterações concorrentes e recusa sessão sem plano, pai não
+legado, item órfão ou checklist que já referencie volume de outro plano, inclusive
+da mesma organização. A organização é atribuída somente depois de provar o
+ownership do plano e sua concordância com o volume. A política de recusar pais
+não legados mantém o corte histórico das etapas anteriores; nenhum registro é
+reinterpretado a partir do usuário ou de entrada do cliente.
+
+O backfill de `loading_session_items.load_plan_id` usa o pai persistido da sessão;
+não altera planos nem seus volumes congelados. UUIDs, estados, datas, relações,
+checks, FKs simples, unicidade de sessão por plano e unicidade do checklist
+anteriores são preservados. As novas FKs impedem vincular sessão e volume de
+planos distintos, mesmo quando ambos pertencem à mesma empresa. Nenhum trigger
+operacional é desabilitado ou reescrito.
+
+O downgrade conserva as linhas e recusa qualquer carregamento/checklist não
+legado antes de remover constraints ou colunas. Upgrade e downgrade incluem as
+mesmas guardas no SQL Alembic offline. Falha de preflight ou constraint reverte a
+transação sem correção silenciosa ou perda de histórico.
+
+`RISCO IDENTIFICADO`: escritores anteriores à 0047 não fornecem as colunas
+obrigatórias; aprovação de merge/migration remota deve prever rollout coordenado.
+G07–G11 e autorização contextual ainda precisam ser concluídos antes de permitir
+segunda organização operacional; esta migration não ativa essa capacidade.
+
+CONFIRMADO na candidata 20261129_0057: preferencias operacionais TRIPS/OCCURRENCES passam a organization_notification_preferences, com id UUID, organization_id, user_id, category, enabled e updated_at. Unicidade por organizacao, usuario e categoria; FK composta exige membership na mesma organizacao. A migracao move preferencias legadas comprovadas e bloqueia novas preferencias operacionais na tabela antiga. SECURITY permanece global e obrigatoriamente habilitada. Downgrade rejeita preferencias de outra organizacao.
+
+CONFIRMADO na candidata 20261129_0058: external_commands e registration_imports recebem organization_id obrigatorio e FK composta para a membership do ator. A unicidade de recibos e de importacoes passa a incluir organization_id. Registros importados sao validados pelo banco contra a organizacao do recibo. O backfill exige origem legada comprovada; downgrade recusa linhas de outra organizacao.
+
+CONFIRMADO na candidata 20261129_0059: audit_events recebe organization_id obrigatorio, FK composta para membership do ator e indice por organizacao/data/id. Trigger valida a entidade polimorfica contra a mesma organizacao; tipos globais legados sao limitados a organizacao legada. Backfill exige prova de ator e entidade legados. Downgrade recusa registros de outra organizacao.
+
+CONFIRMADO na candidata 20261130_0060: auditoria institucional aceita o ID da própria organização como origem de COMPANY_PROFILE, preservando a validação 0059 de todos os demais tipos e do singleton legado. Downgrade recusa eventos institucionais sem representação no contrato anterior.
+
+CONFIRMADO na candidata 0060: auth_sessions registra authorization_organization_id, authorization_role, authorization_profile_id e authorization_driver_id, preenchidos da membership durante o upgrade e na emissão. Alteração dos fatos contextuais revoga a sessão na próxima validação; snapshots ausentes são recusados. Campos globais de compatibilidade não concedem permissão.

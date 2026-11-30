@@ -9,12 +9,13 @@ from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.integrations.evidence_storage import (
     EvidenceStorage,
     EvidenceStorageError,
     LocalEvidenceStorage,
 )
+from app.modules.auth.dependencies import get_current_session, get_organization_db
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.evidence_content import EvidenceContentInvalidError
 from app.modules.deliveries.evidence_schemas import (
     DeliveryEvidenceCreate,
@@ -59,10 +60,12 @@ def get_evidence_storage() -> EvidenceStorage:
 
 
 def get_evidence_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     storage: Annotated[EvidenceStorage, Depends(get_evidence_storage)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> DeliveryEvidenceService:
-    return DeliveryEvidenceService(db, storage)
+    organization_id = session.auth_session.active_organization_id
+    return DeliveryEvidenceService(db, storage, organization_id=organization_id)
 
 
 EVIDENCE_ERRORS = (

@@ -6,7 +6,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
+from app.modules.auth.dependencies import get_current_session, get_organization_db
+from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.load_planning.assistant_diagnostics import issue_capacity_diagnostic
 from app.modules.load_planning.distribution_schemas import (
     DistributionAction,
@@ -56,9 +57,10 @@ ERRORS = (
 
 
 def get_distribution_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> LoadDistributionService:
-    return LoadDistributionService(db)
+    return LoadDistributionService(db, session.auth_session.active_organization_id)
 
 
 Service = Annotated[LoadDistributionService, Depends(get_distribution_service)]
@@ -100,6 +102,7 @@ def optimize(
     data: DistributionNeedRequest,
     user: LoadPlanManager,
     service: Service,
+    session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     idempotency_key: Annotated[uuid.UUID | None, Header()] = None,
 ) -> DistributionRead | JSONResponse:
     try:
@@ -111,7 +114,11 @@ def optimize(
             isinstance(error, DistributionError)
             and error.code == "DISTRIBUTION_CAPACITY_INSUFFICIENT"
         ):
-            token = issue_capacity_diagnostic(user.id, error.details)
+            token = issue_capacity_diagnostic(
+                user.id,
+                error.details,
+                organization_id=session.auth_session.active_organization_id,
+            )
             if token:
                 # Additive metadata; packing result, rollback and idempotency are unchanged.
                 error.details = [

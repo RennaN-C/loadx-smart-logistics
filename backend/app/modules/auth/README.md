@@ -287,7 +287,38 @@ enviar o contexto por header ou payload.
 nesta fase. Sessões sem contexto ou com outra organização são revogadas na
 resolução; contas sem membership legada ativa não recebem nova sessão.
 
-O contexto ainda não é exposto como seletor/troca de empresa e não substitui
-`User.role` na autorização. O produto continua single-tenant até concluir
-organization_id, FKs compostas, filtros explícitos e testes de isolamento em
-todos os módulos.
+O produto continua single-tenant. Habilitar outra empresa depende de
+`organization_id`, FKs compostas, filtros explícitos e testes de isolamento
+em todos os módulos.
+
+## Contexto organizacional interno
+
+`CONFIRMADO`: emissão e resolução usam `OrganizationContextService` do módulo de
+organizações. A resolução anexa `ResolvedOrganizationContext` imutável ao objeto
+interno `ResolvedAuthSession`, com os dados atuais da membership persistida.
+Contexto inexistente, membership/organização inativa ou organização não legada
+mantêm as recusas e revogações de sessão existentes. O contexto de cada
+requisição vem da sessão persistida. O UUID enviado à rota de troca passa pela
+validação das opções elegíveis antes da nova emissão.
+
+`CONFIRMADO` (#441): emissão e resolução exigem correspondência entre papel,
+perfil e motorista da membership validada e os campos de compatibilidade de
+`User` ainda consumidos por serviços legados. Divergência recusa a emissão e
+revoga a sessão apresentada. A dependência HTTP escolhe a resolução de perfil
+personalizado pelo papel da membership, relê o perfil sob os locks existentes
+e valida a identidade devolvida antes de entregar o ator à rota. Os DTOs,
+cookies e requisitos de MFA seguem o contrato vigente.
+
+`CONFIRMADO` (#441): `AuthSessionService.replace_organization_context` é a
+operação interna para substituir a sessão. Exige o token e o CSRF atuais, relê
+o estado do usuário e da membership, e grava a revogação anterior junto à nova
+emissão. A substituição gera outro token/CSRF, conserva o vencimento absoluto
+original e afeta somente a sessão apresentada. Duas chamadas concorrentes para
+o mesmo token anterior admitem uma única substituição.
+
+`GET /auth/organizations` informa o contexto ativo e as opções elegíveis da
+conta. `POST /auth/organizations/switch` aplica a operação de substituição e
+devolve o token CSRF e o cookie da nova sessão. O resolver permite apenas a
+empresa legada nesta etapa. Destino desconhecido ou não habilitado recebe
+`AUTH_ORGANIZATION_UNAVAILABLE` e a sessão anterior continua válida. A
+liberação da segunda empresa depende dos gates da ADR-049.

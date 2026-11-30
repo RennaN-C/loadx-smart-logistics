@@ -108,6 +108,7 @@ def db_session(request: pytest.FixtureRequest) -> Generator[Session, None, None]
             NotificationPreference,
             NotificationRecipient,
             OperationalNotification,
+            OrganizationNotificationPreference,
         )
         from app.modules.occurrences.models import Occurrence
 
@@ -118,6 +119,7 @@ def db_session(request: pytest.FixtureRequest) -> Generator[Session, None, None]
         OutboxEvent.__table__.create(engine, checkfirst=True)
         NotificationRecipient.__table__.create(engine, checkfirst=True)
         NotificationPreference.__table__.create(engine, checkfirst=True)
+        OrganizationNotificationPreference.__table__.create(engine, checkfirst=True)
         PermissionReference.__table__.create(engine, checkfirst=True)
         ProfilePermission.__table__.create(engine, checkfirst=True)
 

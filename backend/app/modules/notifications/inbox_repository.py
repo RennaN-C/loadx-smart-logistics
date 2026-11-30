@@ -15,6 +15,10 @@ from app.modules.notifications.models import (
 from app.modules.notifications.models import (
     OperationalNotification as Notification,
 )
+from app.modules.notifications.models import (
+    OrganizationNotificationPreference as OrgPreference,
+)
+from app.modules.organizations.models import OrganizationMembership
 
 
 class InboxRepository:
@@ -22,23 +26,39 @@ class InboxRepository:
         self.db = db
 
     def stage_recipients(
-        self, notification_id: uuid.UUID, category: str, eligible
+        self,
+        notification_id: uuid.UUID,
+        organization_id: uuid.UUID,
+        category: str,
+        eligible,
     ) -> None:
         accounts = eligible.subquery()
         disabled = (
-            select(Preference.user_id)
+            select(OrgPreference.user_id)
             .where(
-                Preference.user_id == accounts.c.id,
-                Preference.category == category,
-                Preference.enabled.is_(False),
+                OrgPreference.user_id == accounts.c.id,
+                OrgPreference.organization_id == organization_id,
+                OrgPreference.category == category,
+                OrgPreference.enabled.is_(False),
             )
             .exists()
         )
         self.db.execute(
             insert(Recipient)
             .from_select(
-                ["notification_id", "user_id"],
-                select(literal(notification_id), accounts.c.id).where(~disabled),
+                ["notification_id", "user_id", "organization_id"],
+                select(
+                    literal(notification_id), accounts.c.id, literal(organization_id)
+                )
+                .join(
+                    OrganizationMembership,
+                    OrganizationMembership.user_id == accounts.c.id,
+                )
+                .where(
+                    ~disabled,
+                    OrganizationMembership.organization_id == organization_id,
+                    OrganizationMembership.status == "ACTIVE",
+                ),
             )
             .on_conflict_do_nothing()
         )
@@ -48,6 +68,7 @@ class InboxRepository:
         user_id: uuid.UUID,
         events: Sequence[str],
         *,
+        organization_id: uuid.UUID,
         driver_id=None,
         trip_ids=None,
     ):
@@ -62,7 +83,12 @@ class InboxRepository:
                 Recipient.read_at,
             )
             .join(Recipient, Recipient.notification_id == Notification.id)
-            .where(Recipient.user_id == user_id, Notification.event_type.in_(events))
+            .where(
+                Recipient.user_id == user_id,
+                Recipient.organization_id == organization_id,
+                Notification.organization_id == organization_id,
+                Notification.event_type.in_(events),
+            )
         )
         if driver_id is not None:
             query = query.where(
@@ -138,30 +164,48 @@ class InboxRepository:
             statement = statement.where(Recipient.notification_id == identifier)
         return self.db.execute(statement.values(read_at=func.now())).rowcount
 
-    def preferences(self, user_id):
-        return dict(
+    def preferences(self, user_id, organization_id):
+        operational = dict(
             self.db.execute(
-                select(Preference.category, Preference.enabled).where(
-                    Preference.user_id == user_id
+                select(OrgPreference.category, OrgPreference.enabled).where(
+                    OrgPreference.user_id == user_id,
+                    OrgPreference.organization_id == organization_id,
                 )
             ).all()
         )
+        security = self.db.scalar(
+            select(Preference.enabled).where(
+                Preference.user_id == user_id, Preference.category == "SECURITY"
+            )
+        )
+        operational["SECURITY"] = True if security is None else security
+        return operational
 
-    def save_preferences(self, user_id, items) -> list[str]:
+    def save_preferences(self, user_id, organization_id, items) -> list[str]:
         changed = []
         for item in items:
-            statement = insert(Preference).values(
-                user_id=user_id, category=item.category, enabled=item.enabled
+            if item.category == "SECURITY":
+                continue
+            statement = insert(OrgPreference).values(
+                id=uuid.uuid4(),
+                organization_id=organization_id,
+                user_id=user_id,
+                category=item.category,
+                enabled=item.enabled,
             )
             result = self.db.scalar(
                 statement.on_conflict_do_update(
-                    index_elements=[Preference.user_id, Preference.category],
+                    index_elements=[
+                        OrgPreference.organization_id,
+                        OrgPreference.user_id,
+                        OrgPreference.category,
+                    ],
                     set_={
                         "enabled": statement.excluded.enabled,
                         "updated_at": func.now(),
                     },
-                    where=Preference.enabled != statement.excluded.enabled,
-                ).returning(Preference.category)
+                    where=OrgPreference.enabled != statement.excluded.enabled,
+                ).returning(OrgPreference.category)
             )
             if result is not None:
                 changed.append(result)

@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
@@ -22,12 +23,34 @@ from app.database.base import Base
 class DeliveryException(Base):
     __tablename__ = "delivery_exceptions"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "trip_id"],
+            ["trips.organization_id", "trips.id"],
+            name="fk_delivery_exceptions__organization_trip",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "delivery_id", "trip_id"],
+            ["deliveries.organization_id", "deliveries.id", "deliveries.trip_id"],
+            name="fk_delivery_exceptions__organization_delivery",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "actor_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_delivery_exceptions__organization_actor",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "code IN ('CUSTOMER_ABSENT', 'REFUSED', 'DAMAGED', "
             "'OPERATIONAL_FAILURE', 'RESCHEDULED', 'RESUMED')",
             name="code_allowed",
         ),
         UniqueConstraint(
+            "organization_id",
             "delivery_id",
             "idempotency_key",
             name="uq_delivery_exceptions__delivery_request",
@@ -36,6 +59,7 @@ class DeliveryException(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     delivery_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("deliveries.id", ondelete="RESTRICT"), nullable=False
     )

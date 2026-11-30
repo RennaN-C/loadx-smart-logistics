@@ -1,8 +1,10 @@
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.company_profile.models import CompanyProfile
 from app.modules.company_profile.repository import CompanyProfileRepository
 from app.modules.company_profile.schemas import CompanyProfileInput
@@ -18,9 +20,13 @@ class CompanyProfileService:
         self.audit = AuditService(db)
 
     def get(self) -> CompanyProfile | None:
+        if organization_id_for(self.db) != LEGACY_ORGANIZATION_ID:
+            return self.db.get(Organization, organization_id_for(self.db))
         return self.repository.get()
 
     def update(self, data: CompanyProfileInput, actor_id: uuid.UUID) -> CompanyProfile:
+        if organization_id_for(self.db) != LEGACY_ORGANIZATION_ID:
+            return self._update_organization(data, actor_id)
         values = data.model_dump()
         try:
             profile, created = self.repository.lock_or_create(values)
@@ -58,6 +64,36 @@ class CompanyProfileService:
             self.db.commit()
             self.db.refresh(profile)
             return profile
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def _update_organization(self, data, actor_id):
+        organization = self.db.scalar(
+            select(Organization)
+            .where(Organization.id == organization_id_for(self.db))
+            .with_for_update()
+        )
+        values = data.model_dump()
+        changed = [
+            key for key, value in values.items() if getattr(organization, key) != value
+        ]
+        try:
+            for key, value in values.items():
+                setattr(organization, key, value)
+            if changed:
+                self.audit.stage_administrative_event(
+                    AuditEventCreate(
+                        event_type="COMPANY_PROFILE_UPDATED",
+                        entity_type="COMPANY_PROFILE",
+                        entity_id=organization.id,
+                        actor_id=actor_id,
+                        changed_fields=changed,
+                    )
+                )
+            self.db.commit()
+            self.db.refresh(organization)
+            return organization
         except Exception:
             self.db.rollback()
             raise
