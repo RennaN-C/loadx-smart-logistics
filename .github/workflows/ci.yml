@@ -136,6 +136,7 @@ jobs:
         working-directory: backend
     steps:
       - name: Exigir aprovação de todos os grupos
+        working-directory: ${{ github.workspace }}
         env:
           SHARDS_RESULT: ${{ needs.backend-tests.result }}
         run: test "$SHARDS_RESULT" = success
