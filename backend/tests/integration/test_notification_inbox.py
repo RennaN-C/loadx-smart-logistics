@@ -604,7 +604,9 @@ def test_concurrent_preferences_are_idempotent_and_audited_once(
         )
 
 
-def test_operational_preferences_are_isolated_by_membership(operation, session_factory):
+def test_operational_preferences_are_isolated_by_membership(
+    operation, session_factory, request
+):
     scenario, _ = operation
     other_id = uuid.uuid4()
     with session_factory() as db:
@@ -625,6 +627,42 @@ def test_operational_preferences_are_isolated_by_membership(operation, session_f
         )
         db.commit()
         user_id = user.id
+
+    def cleanup_preferences_fixture():
+        with session_factory() as db:
+            # These writes are committed; remove dependent audit and preference
+            # rows before deleting the fixture membership and organization.
+            db.execute(
+                delete(AuditEvent).where(
+                    AuditEvent.actor_id == user_id,
+                    AuditEvent.entity_id == user_id,
+                    AuditEvent.entity_type == "USER",
+                    AuditEvent.changed_fields.in_(
+                        (
+                            "notification_preferences.OCCURRENCES",
+                            "notification_preferences.TRIPS",
+                        )
+                    ),
+                )
+            )
+            db.execute(
+                delete(OrganizationNotificationPreference).where(
+                    OrganizationNotificationPreference.user_id == user_id,
+                    OrganizationNotificationPreference.organization_id.in_(
+                        (LEGACY_ORGANIZATION_ID, other_id)
+                    ),
+                )
+            )
+            db.execute(
+                delete(OrganizationMembership).where(
+                    OrganizationMembership.organization_id == other_id,
+                    OrganizationMembership.user_id == user_id,
+                )
+            )
+            db.execute(delete(Organization).where(Organization.id == other_id))
+            db.commit()
+
+    request.addfinalizer(cleanup_preferences_fixture)
 
     with session_factory() as db:
         user = db.get(User, user_id)
