@@ -2,6 +2,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.modules.deliveries.models import Trip
+from app.modules.organizations.models import (
+    LEGACY_ORGANIZATION_ID,
+    OrganizationMembership,
+)
 from tests.integration.test_deliveries_api import create_trip, seed_operational_scenario
 
 
@@ -174,3 +178,35 @@ def test_unknown_message_does_not_execute_an_action(
         persisted_trip = db.scalar(select(Trip))
         assert persisted_trip is not None
         assert persisted_trip.status == "SCHEDULED"
+
+
+def test_controlled_message_rejects_suspended_driver_membership(
+    client: TestClient,
+    session_factory,
+) -> None:
+    scenario = seed_operational_scenario(session_factory)
+    create_trip(client, scenario)
+    finish_loading(client, scenario)
+
+    with session_factory() as db:
+        membership = db.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
+                OrganizationMembership.driver_id == scenario.driver_id,
+            )
+        )
+        assert membership is not None
+        membership.status = "SUSPENDED"
+        db.commit()
+
+    response = send_command(client, "INICIAR VIAGEM", scenario.manager_headers)
+    assert response.status_code == 200
+    assert response.json()["executed"] is False
+    assert response.json()["confirmation"] == (
+        "Motorista sem vínculo ativo com a organização."
+    )
+
+    with session_factory() as db:
+        trip = db.scalar(select(Trip))
+        assert trip is not None
+        assert trip.status == "SCHEDULED"
