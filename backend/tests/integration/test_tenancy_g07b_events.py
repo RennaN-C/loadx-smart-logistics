@@ -141,6 +141,24 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
             occurrence_scope = import_module(
                 "migrations.versions.20261128_0052_scope_occurrences"
             )
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0058_scope_ingress"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).downgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).downgrade()
             attachment_scope.downgrade()
             occurrence_scope.downgrade()
             migration.downgrade()
@@ -160,6 +178,24 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
             migration.upgrade()
             occurrence_scope.upgrade()
             attachment_scope.upgrade()
+            import_module(
+                "migrations.versions.20261129_0054_scope_status_history"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0055_scope_delivery_evidences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0056_scope_notifications"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0057_scope_notification_preferences"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0058_scope_ingress"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261129_0059_scope_audit_events"
+            ).upgrade()
         event = db.scalar(select(DeliveryException))
         assert (
             event.id,
