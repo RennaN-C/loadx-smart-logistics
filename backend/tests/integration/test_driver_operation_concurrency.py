@@ -15,6 +15,7 @@ from app.modules.drivers.models import Driver
 from app.modules.drivers.service import DriverOperationConflictError
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.orders.models import Order, OrderItem
+from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.products.models import Product
 from app.modules.status_history.models import StatusHistory
 from app.modules.trucks.models import Truck
@@ -58,6 +59,7 @@ def test_concurrent_driver_allocation_creates_only_one_trip(
         ]
         db.add_all([driver, manager, *trucks])
         db.flush()
+        OrganizationMembershipRepository(db).sync_legacy_membership(manager)
         operations = [_create_plan(db, truck=truck) for truck in trucks]
         plan_ids, order_ids, product_ids, customer_ids = (
             tuple(operation[index].id for operation in operations) for index in range(4)
