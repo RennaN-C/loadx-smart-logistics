@@ -4,11 +4,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.auth.schemas import MFA_REQUIRED_ROLES
-from app.modules.organizations.models import Organization, OrganizationMembership
+from app.modules.organizations.models import (
+    Organization,
+    OrganizationMembership,
+    PlatformOwnerGrant,
+)
 from app.modules.users.models import User
 
 
 def requires_mfa(db: Session, user: User) -> bool:
+    if (
+        db.scalar(
+            select(PlatformOwnerGrant.id).where(PlatformOwnerGrant.user_id == user.id)
+        )
+        is not None
+    ):
+        return True
     if user.role in MFA_REQUIRED_ROLES:
         return True
     return (

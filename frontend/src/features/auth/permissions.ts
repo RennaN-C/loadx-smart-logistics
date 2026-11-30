@@ -29,7 +29,7 @@ const LOGISTICS_PERMISSIONS: readonly string[] = [
   "loadx.trucks.read"
 ];
 const SYSTEM_PERMISSIONS: Partial<Record<Role, readonly string[]>> = {
-  ADMIN: [...LOGISTICS_PERMISSIONS, "loadx.integrations.read", "loadx.loading.operate", "loadx.profiles.manage", "loadx.settings.manage", "loadx.users.manage"],
+  ADMIN: [...LOGISTICS_PERMISSIONS, "loadx.loading.operate", "loadx.profiles.manage", "loadx.settings.manage", "loadx.users.manage"],
   LOGISTICS_MANAGER: LOGISTICS_PERMISSIONS,
   CHECKER: ["loadx.loading.operate", "loadx.loading.read", "loadx.orders.read", "loadx.planning.read", "loadx.products.read", "loadx.trucks.read"],
   DRIVER: ["loadx.trips.own"],

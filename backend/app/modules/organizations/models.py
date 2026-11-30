@@ -36,6 +36,10 @@ class Organization(Base):
     __tablename__ = "organizations"
     __table_args__ = (
         CheckConstraint(
+            "(test_only AND test_access_expires_at IS NOT NULL) OR (NOT test_only AND test_access_expires_at IS NULL)",
+            name="test_access",
+        ),
+        CheckConstraint(
             "status IN ('PENDING', 'ACTIVE', 'SUSPENDED', 'CANCELED')",
             name="status_allowed",
         ),
@@ -71,6 +75,12 @@ class Organization(Base):
     logo_reference: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="ACTIVE", server_default=text("'ACTIVE'")
+    )
+    test_only: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    test_access_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
     )
     is_legacy: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")

@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.core.responses import openapi_error_responses
 from app.modules.access_profiles.router import router as profiles_router
@@ -39,12 +39,16 @@ from app.modules.operational_indicators.router import (
     router as operational_indicators_router,
 )
 from app.modules.orders.router import router as orders_router
+from app.modules.platform.auth import reject_legacy_technical_access
+from app.modules.platform.router import invitation_router, support_router
+from app.modules.platform.router import router as platform_router
 from app.modules.products.router import router as products_router
 from app.modules.registration_imports.router import (
     router as registration_imports_router,
 )
 from app.modules.reports.management_router import router as management_router
 from app.modules.reports.router import router as reports_router
+from app.modules.status_history.record_router import router as record_history_router
 from app.modules.status_history.router import router as audit_router
 from app.modules.status_history.timeline_router import router as timeline_router
 from app.modules.trucks.document_router import router as truck_documents_router
@@ -56,10 +60,15 @@ api_router = APIRouter(responses=openapi_error_responses(500))
 api_router.include_router(auth_router)
 api_router.include_router(identity_router)
 api_router.include_router(trusted_device_router)
-api_router.include_router(integration_health_router)
+api_router.include_router(
+    integration_health_router, dependencies=[Depends(reject_legacy_technical_access)]
+)
 api_router.include_router(company_profile_router)
-api_router.include_router(audit_router)
+api_router.include_router(
+    audit_router, dependencies=[Depends(reject_legacy_technical_access)]
+)
 api_router.include_router(timeline_router)
+api_router.include_router(record_history_router)
 api_router.include_router(customers_router)
 api_router.include_router(customer_addresses_router)
 api_router.include_router(deliveries_router)
@@ -96,8 +105,14 @@ api_router.include_router(global_search_router)
 api_router.include_router(profiles_router)
 
 api_router.include_router(notifications_router)
-api_router.include_router(outbox_router)
+api_router.include_router(
+    outbox_router, dependencies=[Depends(reject_legacy_technical_access)]
+)
 
 api_router.include_router(delivery_communications_router)
 
 api_router.include_router(assistant_router)
+
+api_router.include_router(platform_router)
+api_router.include_router(support_router)
+api_router.include_router(invitation_router)

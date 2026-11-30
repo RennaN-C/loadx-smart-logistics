@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_sender: str | None = None
+    platform_test_mode: bool = False
     inbound_webhook_enabled: bool = False
     inbound_webhook_signing_key: SecretBytes | None = Field(default=None, repr=False)
     inbound_webhook_integrations: Json[list[InboundIntegrationConfiguration]] = Field(

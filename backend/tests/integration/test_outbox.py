@@ -312,7 +312,7 @@ def test_missing_current_recipient_blocks_mock_without_losing_inbox(queued):
 @pytest.mark.parametrize(
     "role,status",
     [
-        ("admin", 200),
+        ("admin", 403),
         ("manager", 403),
         ("checker", 403),
         ("driver", 403),
@@ -338,60 +338,56 @@ def test_admin_api_and_non_admin_roles(client, queued, role, status):
         headers=headers,
         json={"command_id": str(uuid.uuid4())},
     )
-    assert result.status_code == (409 if role == "admin" else 403)
+    assert result.status_code == 403
 
 
-def test_api_paging_source_sanitization_csrf_and_idempotency(client, queued):
+def test_service_paging_source_sanitization_idempotency_and_no_legacy_api_bypass(
+    client, queued
+):
+    from app.core.pagination import PaginationParams
+
     s, identifier, _ = queued
-    assert client.get(BASE).status_code == 401
     headers = issue_session_headers(s.factory, s.actors["admin"])
     transport = Mock()
     transport.send.side_effect = PermanentDeliveryError("token=secret+phone")
     process_one(s.factory, transport)
-    response = client.get(
-        BASE,
-        headers=headers,
-        params={"status": "TERMINAL", "page_size": 1, "sort_order": "asc"},
-    )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["total"] == 1
-    assert data["items"][0]["id"] == str(identifier)
-    assert all(
-        key not in data["items"][0]
-        for key in ["idempotency_key", "payload", "recipient_phone", "content"]
-    )
-    assert "secret" not in response.text
-    assert (
-        client.get(BASE, headers=headers, params={"page_size": 101}).status_code == 422
-    )
-    assert (
-        client.get(f"{BASE}/{identifier}/source", headers=headers).json()["href"]
-        == f"/trips/{s.trip_id}"
-    )
-    no_csrf = {"Cookie": headers["Cookie"]}
-    command = {"command_id": str(uuid.uuid4())}
-    assert (
-        client.post(
-            f"{BASE}/{identifier}/retry", headers=no_csrf, json=command
-        ).status_code
-        == 403
-    )
-    assert (
-        client.post(
-            f"{BASE}/{identifier}/retry", headers=headers, json=command
-        ).status_code
-        == 200
-    )
-    assert (
-        client.post(
-            f"{BASE}/{identifier}/retry", headers=headers, json=command
-        ).status_code
-        == 200
-    )
-    assert (
-        client.get(BASE + "/summary", headers=headers).json()["counts"]["PENDING"] == 1
-    )
+    with s.factory() as db:
+        service = OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
+        data = service.list_events(
+            PaginationParams(page=1, page_size=1, sort_order="asc"),
+            status="TERMINAL",
+            event_type=None,
+        ).model_dump(mode="json")
+        assert data["total"] == 1 and data["items"][0]["id"] == str(identifier)
+        assert (
+            not {"idempotency_key", "payload", "recipient_phone", "content"}
+            & data["items"][0].keys()
+        )
+        assert "secret" not in str(data)
+        assert (
+            service.source(identifier, db.get(User, s.actors["admin"]))
+            == f"/trips/{s.trip_id}"
+        )
+    command_id = uuid.uuid4()
+    for _ in range(2):
+        assert retry(s, identifier, command_id).id == identifier
+    with s.factory() as db:
+        assert (
+            OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID)
+            .summary()
+            .counts["PENDING"]
+            == 1
+        )
+    for supplied_headers in ({}, headers, {"Cookie": headers["Cookie"]}):
+        assert client.get(BASE, headers=supplied_headers).status_code == 403
+        assert (
+            client.post(
+                f"{BASE}/{identifier}/retry",
+                headers=supplied_headers,
+                json={"command_id": str(command_id)},
+            ).status_code
+            == 403
+        )
 
 
 @pytest.mark.parametrize("has_organization", [False, True])
@@ -412,20 +408,16 @@ def test_outbox_admin_api_rejects_missing_or_mismatched_session_owner(
             uuid.uuid4() if has_organization else None
         )
         db.commit()
-    for suffix in (
-        "",
-        "/summary",
-        f"/{identifier}",
-        f"/{identifier}/attempts",
-        f"/{identifier}/source",
-    ):
-        response = client.get(BASE + suffix, headers=headers)
+    for suffix in ("",):
+        response = client.get(
+            "/api/v1/support-authorizations" + suffix, headers=headers
+        )
         assert response.status_code == 401, response.text
         assert response.json()["code"] == "AUTH_INVALID_TOKEN"
     result = client.post(
-        f"{BASE}/{identifier}/retry",
+        f"/api/v1/support-authorizations/{identifier}/decision",
         headers=headers,
-        json={"command_id": str(uuid.uuid4())},
+        json={"approve": True},
     )
     assert result.status_code == 401, result.text
     assert result.json()["code"] == "AUTH_INVALID_TOKEN"
@@ -729,15 +721,16 @@ def test_outbox_administrative_audit_is_admin_only_in_filters_and_aggregates(
         "event_type": "OUTBOX_REPROCESSED",
         "entity_id": str(identifier),
     }
-    response = client.get("/api/v1/audit", headers=admin, params=filters)
+    response = client.get("/api/v1/record-history", headers=admin, params=filters)
     assert response.status_code == 200
     assert response.json()["total"] == 1
     assert response.json()["items"][0]["entity_id"] == str(identifier)
     assert (
-        client.get("/api/v1/audit", headers=manager, params=filters).status_code == 403
+        client.get(
+            "/api/v1/record-history", headers=manager, params=filters
+        ).status_code
+        == 403
     )
     aggregate = client.get("/api/v1/audit", headers=manager)
-    assert aggregate.status_code == 200
-    assert all(
-        row["entity_type"] != "OUTBOX_EVENT" for row in aggregate.json()["items"]
-    )
+    assert aggregate.status_code == 403
+    assert aggregate.json()["code"] == "PLATFORM_CONSOLE_REQUIRED"

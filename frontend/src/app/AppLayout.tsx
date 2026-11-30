@@ -31,7 +31,6 @@ const OPERATION_READERS: readonly Role[] = ["ADMIN", "CHECKER", "LOGISTICS_MANAG
 /** Clientes e motoristas são dados pessoais: CHECKER não lê (ver docs/04). */
 const PERSONAL_DATA_READERS: readonly Role[] = ["ADMIN", "LOGISTICS_MANAGER"];
 /** Visão consolidada da operação inteira; o backend restringe a ADMIN e LOGISTICS_MANAGER. */
-const OPERATION_OVERVIEW_READERS: readonly Role[] = ["ADMIN", "LOGISTICS_MANAGER"];
 const AGENDA_READERS: readonly Role[] = ["ADMIN", "LOGISTICS_MANAGER", "DRIVER", "CUSTOM"];
 /** A API aplica isolamento de viagens/entregas de motorista ativo. */
 const TRIP_READERS: readonly Role[] = ["ADMIN", "LOGISTICS_MANAGER", "DRIVER", "CUSTOM"];
@@ -86,12 +85,6 @@ const NAV_GROUPS: readonly NavGroup[] = [
     title: "Controle",
     items: [
       { to: "/reports", label: "Relatórios e indicadores", icon: "chart", roles: OPERATION_READERS },
-      {
-        to: "/audit",
-        label: "Auditoria",
-        icon: "report",
-        roles: OPERATION_OVERVIEW_READERS,
-      },
       { to: "/notifications", label: "Notificações", icon: "bell", roles: ALL_ROLES },
     ],
   },

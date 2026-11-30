@@ -54,6 +54,6 @@ export async function listAuditEntries(
   if (params.startAt) query.start_at = params.startAt;
   if (params.endAt) query.end_at = params.endAt;
 
-  const { data } = await api.get<PageDto<AuditEntryDto>>("/audit", { params: query });
+  const { data } = await api.get<PageDto<AuditEntryDto>>(params.entityType && params.entityId ? "/record-history" : "/audit", { params: query });
   return mapPageFromDto(data, mapAuditEntryFromDto);
 }

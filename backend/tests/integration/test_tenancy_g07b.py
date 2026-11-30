@@ -63,6 +63,9 @@ def test_sql_and_downgrade_reject_crossed_or_foreign_rows(trip_pair, session_fac
             Operations.context(MigrationContext.configure(db.connection())),
         ):
             import_module(
+                "migrations.versions.20261130_0061_platform_administration"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261130_0060_organization_institution_audit"
             ).downgrade()
             import_module(
@@ -113,6 +116,9 @@ def test_legacy_delivery_round_trip_preserves_rows_without_default(
             events = import_module(
                 "migrations.versions.20261128_0051_scope_delivery_trip_events"
             )
+            import_module(
+                "migrations.versions.20261130_0061_platform_administration"
+            ).downgrade()
             import_module(
                 "migrations.versions.20261130_0060_organization_institution_audit"
             ).downgrade()
@@ -167,6 +173,9 @@ def test_legacy_delivery_round_trip_preserves_rows_without_default(
             ).upgrade()
             import_module(
                 "migrations.versions.20261130_0060_organization_institution_audit"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261130_0061_platform_administration"
             ).upgrade()
         assert db.execute(rows).all() == before
         column = next(

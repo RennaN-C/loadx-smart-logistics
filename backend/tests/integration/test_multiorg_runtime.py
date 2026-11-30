@@ -153,7 +153,9 @@ def test_both_organizations_execute_the_complete_operational_seed_and_isolate_re
             "audit",
         ):
             response = client.get(f"/api/v1/{resource}", headers=headers)
-            assert response.status_code == 200, (resource, response.text)
+            assert response.status_code == (
+                403 if resource in {"audit", "outbox-events"} else 200
+            ), (resource, response.text)
         response = client.get("/api/v1/company-profile", headers=headers)
         assert response.status_code == 200 and response.json()["id"] == str(org)
 

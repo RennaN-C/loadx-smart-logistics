@@ -167,7 +167,7 @@ CATALOG = (
     PermissionDefinition(
         Permission.AUDIT_READ,
         "audit",
-        "Consultar auditoria administrativa",
+        "Consultar histórico contextual de registros",
         False,
         "reserved",
     ),
@@ -228,7 +228,10 @@ _MANAGER = frozenset(
 ) | {Permission.AUDIT_READ, Permission.IMPORTS_MANAGE}
 SYSTEM_PERMISSIONS = {
     "ADMIN": frozenset(
-        item.code for item in CATALOG if item.classification != "identity"
+        item.code
+        for item in CATALOG
+        if item.classification != "identity"
+        and item.code not in {Permission.INTEGRATIONS_READ}
     ),
     "LOGISTICS_MANAGER": _MANAGER,
     "CHECKER": frozenset(

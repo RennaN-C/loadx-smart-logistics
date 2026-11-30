@@ -1,0 +1,20 @@
+.platform-page { max-width: 1380px; margin: 0 auto; padding: clamp(1rem, 3vw, 3rem); color: var(--ink); }
+.platform-boundary { padding: 1rem; border-left: 4px solid var(--accent); background: var(--paper); border-radius: .5rem; }
+.platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 1rem; }
+.platform-card { padding: 1.2rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--card); overflow-wrap: anywhere; }
+.platform-card h3 { margin-top: 0; }
+.platform-card dl > div, .platform-row, .platform-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.platform-card dl > div { justify-content: space-between; }
+.platform-form { display: grid; gap: 1rem; width: min(100%, 650px); padding-block: 1rem; }
+.platform-form label, .platform-reason, .platform-link label { display: grid; gap: .4rem; }
+.platform-form input, .platform-form select, .platform-reason input, .platform-link input, .platform-row select { padding: .7rem; border: 1px solid var(--line); border-radius: .5rem; color: inherit; background: var(--card); min-width: 0; }
+.platform-form input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+.platform-page button, .platform-row button, .platform-card button { cursor: pointer; padding: .6rem .9rem; border-radius: .5rem; }
+.platform-page button:disabled { cursor: not-allowed; opacity: .6; }
+.platform-row { border-top: 1px solid var(--line); padding-block: .9rem; }
+.platform-row > span { flex: 1 1 250px; }
+.platform-link { margin-block: 1rem; padding: 1rem; border: 2px solid #bd7d12; border-radius: .8rem; }
+.platform-id { font-size: .8rem; font-family: monospace; overflow-wrap: anywhere; }
+.platform-list { display: grid; gap: .5rem; }
+.platform-page .section-navigation { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+.platform-page [aria-current=page] { font-weight: 700; outline: 2px solid currentColor; }

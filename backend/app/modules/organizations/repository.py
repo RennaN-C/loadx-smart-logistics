@@ -1,9 +1,10 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.modules.organizations.models import (
     LEGACY_ORGANIZATION_ID,
     Organization,
@@ -100,6 +101,14 @@ class OrganizationMembershipRepository:
                 OrganizationMembership.user_id == user_id,
                 OrganizationMembership.status == "ACTIVE",
                 Organization.status == "ACTIVE",
+                or_(
+                    Organization.test_only.is_(False),
+                    and_(
+                        Organization.test_only.is_(True),
+                        settings.platform_test_mode,
+                        Organization.test_access_expires_at > func.now(),
+                    ),
+                ),
             )
         )
 

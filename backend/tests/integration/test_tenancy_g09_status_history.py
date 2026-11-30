@@ -65,6 +65,9 @@ def test_polymorphic_history_rejects_cross_scope_and_hides_known_ids(
             Operations.context(MigrationContext.configure(db.connection())),
         ):
             import_module(
+                "migrations.versions.20261130_0061_platform_administration"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261130_0060_organization_institution_audit"
             ).downgrade()
             import_module(
@@ -101,6 +104,9 @@ def test_legacy_history_round_trip_keeps_unattributed_event(session_factory):
         before = db.execute(query, values).one()
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261130_0061_platform_administration"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261130_0060_organization_institution_audit"
             ).downgrade()
             import_module(
@@ -133,6 +139,9 @@ def test_legacy_history_round_trip_keeps_unattributed_event(session_factory):
             ).upgrade()
             import_module(
                 "migrations.versions.20261130_0060_organization_institution_audit"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261130_0061_platform_administration"
             ).upgrade()
         assert db.execute(query, values).one() == before
         db.refresh(event)
