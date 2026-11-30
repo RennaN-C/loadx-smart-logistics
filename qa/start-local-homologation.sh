@@ -19,4 +19,5 @@ export BACKEND_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 (cd backend && exec ../.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 9010) &
 api_pid=$!
 trap 'kill "$api_pid" 2>/dev/null || true' EXIT
-(cd frontend && npm exec vite -- preview --host 0.0.0.0 --port 3000 --strictPort)
+# Use only the already installed, lockfile-pinned Vite; never fetch packages here.
+(cd frontend && exec ./node_modules/.bin/vite preview --host 0.0.0.0 --port 3000 --strictPort)
