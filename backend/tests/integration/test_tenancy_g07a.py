@@ -11,14 +11,16 @@ from sqlalchemy import inspect, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.pagination import PaginationParams
+from app.database.tenancy import bind_organization
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.deliveries.repository import TripRepository
-from app.modules.deliveries.service import TripAccessForbiddenError, TripService
+from app.modules.deliveries.service import TripNotFoundError, TripService
 from app.modules.drivers.models import Driver
 from app.modules.load_planning.models import LoadPlanOrder
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.reports.assistant_repository import AssistantMetricsRepository
+from app.modules.users.models import User
 from tests.integration.test_deliveries_api import create_trip, seed_operational_scenario
 from tests.integration.test_tenancy_g06b import loading_pair
 
@@ -185,13 +187,11 @@ def test_database_rejects_crossed_trip_parents(trip_pair, session_factory, colum
         )
 
 
-def test_service_blocks_second_organization_and_forged_repository_write(
+def test_contextual_service_reads_own_trip_and_blocks_forged_repository_write(
     trip_pair, session_factory
 ):
-    _, _, foreign = trip_pair
+    _, local, foreign = trip_pair
     with session_factory() as db:
-        with pytest.raises(TripAccessForbiddenError):
-            TripService(db, organization_id=foreign["organization"])
         with pytest.raises(ValueError, match="different organization"):
             TripRepository(db).add(
                 Trip(
@@ -200,6 +200,14 @@ def test_service_blocks_second_organization_and_forged_repository_write(
                     driver_id=foreign["driver"],
                 )
             )
+        bind_organization(db, foreign["organization"])
+        service = TripService(db, organization_id=foreign["organization"])
+        actor = User(role="ADMIN", active=True)
+        assert (
+            service.get_trip(foreign["trip"], current_user=actor).id == foreign["trip"]
+        )
+        with pytest.raises(TripNotFoundError):
+            service.get_trip(uuid.UUID(local["id"]), current_user=actor)
 
 
 def test_downgrade_preserves_foreign_trips_by_refusing_collapse(
@@ -217,6 +225,9 @@ def test_downgrade_preserves_foreign_trips_by_refusing_collapse(
                 text("DELETE FROM deliveries WHERE id=:id"), {"id": foreign["delivery"]}
             )
             db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
             import_module(
                 "migrations.versions.20261129_0059_scope_audit_events"
             ).downgrade()
@@ -275,6 +286,9 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0059_scope_audit_events"
             ).downgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
@@ -329,6 +343,9 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
             import_module(
                 "migrations.versions.20261129_0059_scope_audit_events"
             ).upgrade()
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).upgrade()
         assert db.execute(snapshot).all() == before
         assert db.execute(deliveries).all() == before_deliveries
         assert (
@@ -345,6 +362,9 @@ def test_upgrade_rejects_crossed_legacy_trip_before_schema_changes(
         driver = _foreign_driver(db, foreign["organization"])
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
             import_module(
                 "migrations.versions.20261129_0059_scope_audit_events"
             ).downgrade()

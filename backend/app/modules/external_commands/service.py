@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.observability import request_id_context
 from app.core.security_events import SecurityEvent, emit_security_event
+from app.database.tenancy import bind_organization
 from app.integrations.external_commands import (
     ExternalActorResolver,
     ExternalAuthenticator,
@@ -45,7 +46,6 @@ from app.modules.external_commands.schemas import (
     ExternalCommandReceipt,
 )
 from app.modules.notifications.service import OperationalNotificationService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.trucks.service import TruckOperationConflictError
 from app.modules.users.models import User
 from app.modules.users.service import UserNotFoundError, UserService
@@ -96,8 +96,6 @@ class ExternalCommandService:
             if not isinstance(body, bytes) or not 0 < len(body) <= MAX_BODY_BYTES:
                 raise ExternalCommandError(ExternalCommandErrorCode.PAYLOAD_INVALID)
             integration = self.authenticator.authenticate(body, signature)
-            if integration.organization_id != LEGACY_ORGANIZATION_ID:
-                raise ExternalCommandError(ExternalCommandErrorCode.FORBIDDEN)
             envelope = self._parse(body)
             self._ensure_current(envelope)
             if envelope.command not in integration.capabilities:
@@ -142,6 +140,7 @@ class ExternalCommandService:
                 autoflush=False,
                 join_transaction_mode="create_savepoint",
             ) as domain_db:
+                bind_organization(domain_db, integration.organization_id)
                 actor = UserService(domain_db).get_organization_actor_for_authorization(
                     actor_id, integration.organization_id
                 )

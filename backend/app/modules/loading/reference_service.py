@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.modules.loading.models import LoadingSession
 from app.modules.loading.repository import LoadingRepository
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
@@ -12,9 +13,8 @@ from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 class LoadingReferenceService:
     """Public, fail-closed loading boundary consumed by operational modules."""
 
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
+        organization_id = organization_id_for(db, organization_id)
         self.repository = LoadingRepository(db, organization_id)
 
     @staticmethod

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
+from app.database.tenancy import bind_organization
 from app.modules.customers.models import Customer
 from app.modules.load_planning.distribution_models import (
     LoadDistribution,
@@ -24,6 +25,7 @@ from app.modules.load_planning.distribution_service import (
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.load_planning.optimization_repository import OptimizationRepository
 from app.modules.load_planning.repository import LoadPlanRepository
+from app.modules.load_planning.service import LoadPlanOrdersNotFoundError
 from app.modules.orders.models import Order, OrderItem
 from app.modules.organizations.models import (
     LEGACY_ORGANIZATION_ID,
@@ -467,24 +469,36 @@ def test_recovery_checks_foreign_order_even_when_every_plan_is_local(
 
 
 @pytest.mark.parametrize("operation", ["optimize", "recover"])
-def test_service_refuses_nonlegacy_organization_without_creating_work(
+def test_contextual_service_rejects_unknown_sources_without_creating_work(
     session_factory,
     operation,
 ):
     with session_factory() as db:
         organization = _organization(db)
         actor = _actor(db, [organization.id])
+        organization.status = "ACTIVE"
+        db.flush()
+        bind_organization(db, organization.id)
         service = LoadDistributionService(db, organization.id)
+        missing_id = uuid.uuid4()
         before = db.scalar(select(func.count()).select_from(LoadDistribution))
-        with pytest.raises(DistributionError) as error:
+        expected = (
+            LoadPlanOrdersNotFoundError
+            if operation == "optimize"
+            else DistributionError
+        )
+        with pytest.raises(expected) as error:
             if operation == "optimize":
                 service.optimize(
-                    DistributionNeedRequest(order_ids=[uuid.uuid4()]),
+                    DistributionNeedRequest(order_ids=[missing_id]),
                     changed_by=actor.id,
                     idempotency_key=uuid.uuid4(),
                 )
             else:
                 service.recover_optimization(uuid.uuid4(), changed_by=actor.id)
-        assert error.value.code == "AUTH_FORBIDDEN"
-        assert error.value.status == 403
+        if operation == "optimize":
+            assert error.value.order_ids == (missing_id,)
+        else:
+            assert error.value.code == "OPTIMIZATION_NOT_FOUND"
+            assert error.value.status == 404
         assert db.scalar(select(func.count()).select_from(LoadDistribution)) == before

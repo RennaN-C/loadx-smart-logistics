@@ -8,10 +8,13 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.integrations.whatsapp import WhatsAppProvider, get_whatsapp_provider
 from app.modules.access_profiles.catalog import Permission
-from app.modules.auth.dependencies import get_current_session, require_any_permission
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_organization_db,
+    require_any_permission,
+)
 from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.deliveries.schemas import (
@@ -96,7 +99,7 @@ DeliveryReader = Annotated[
 
 
 def get_trip_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     provider: Annotated[WhatsAppProvider, Depends(get_whatsapp_provider)],
     session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> TripService:

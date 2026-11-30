@@ -5,18 +5,17 @@ from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+from app.database.tenancy import organization_id_for
 from app.modules.products.models import Product
 from app.modules.products.schemas import ProductRestriction
 from app.shared.search import search_pattern
 
 
 class ProductRepository:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def list(
         self,

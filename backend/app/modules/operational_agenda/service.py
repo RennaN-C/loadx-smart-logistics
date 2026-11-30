@@ -8,6 +8,7 @@ from sqlalchemy import case, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
+from app.database.tenancy import organization_id_for
 from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.deliveries.cancellation_service import TripCancellation
 from app.modules.deliveries.exception_models import DeliveryException
@@ -21,7 +22,6 @@ from app.modules.operational_agenda.schemas import (
     AgendaKind,
     OperationalAgendaRead,
 )
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 
 MAX_DAYS = 7
@@ -96,7 +96,7 @@ class OperationalAgendaService:
                 )
                 .select_from(Trip)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
-                .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
+                .where(Trip.organization_id == organization_id_for(self.db))
             )
 
         def delivery_event():
@@ -112,7 +112,7 @@ class OperationalAgendaService:
                 .select_from(Delivery)
                 .join(Trip, Trip.id == Delivery.trip_id)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
-                .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
+                .where(Trip.organization_id == organization_id_for(self.db))
             )
 
         def loading_event(kind, timestamp):
@@ -128,7 +128,7 @@ class OperationalAgendaService:
                 .select_from(LoadingSession)
                 .join(Trip, Trip.load_plan_id == LoadingSession.load_plan_id)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
-                .where(LoadingSession.organization_id == LEGACY_ORGANIZATION_ID)
+                .where(LoadingSession.organization_id == organization_id_for(self.db))
             )
 
         def audited_trip_event(model, kind, timestamp):
@@ -146,7 +146,7 @@ class OperationalAgendaService:
                 .select_from(model)
                 .join(Trip, model.trip_id == Trip.id)
                 .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
-                .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
+                .where(Trip.organization_id == organization_id_for(self.db))
             )
 
         activity = union_all(

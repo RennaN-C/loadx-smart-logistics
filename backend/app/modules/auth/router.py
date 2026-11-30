@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.modules.auth.account_service import (
     AccountService,
     OwnPasswordInvalidError,
@@ -23,6 +22,7 @@ from app.modules.auth.dependencies import (
     get_auth_session_service,
     get_current_session,
     get_current_user,
+    get_organization_db,
 )
 from app.modules.auth.identity_service import MfaChallengeResult
 from app.modules.auth.schemas import (
@@ -79,10 +79,9 @@ def login(
             return MfaChallengeRead(**result.__dict__)
         set_session_cookie(response, result.session.token, max_age=8 * 60 * 60)
         response.headers[CSRF_HEADER_NAME] = result.session.csrf_token
-        from app.modules.access_profiles.service import ProfileService
-
-        ProfileService(service.user_service.db).resolve(result.user)
-        return result.user
+        return service.user_service.get_organization_actor_for_authorization(
+            result.user.id, result.session.auth_session.active_organization_id
+        )
     except IdentityUnavailableError:
         return error_response(
             503,
@@ -200,7 +199,9 @@ def logout(
     )
 
 
-def get_account_service(db: Annotated[Session, Depends(get_db)]) -> AccountService:
+def get_account_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> AccountService:
     return AccountService(db)
 
 
@@ -262,12 +263,17 @@ def update_me(
     current: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     service: Annotated[AccountService, Depends(get_account_service)],
 ) -> User:
-    return account_operation(
+    updated = account_operation(
         lambda: service.update_profile(
             current,
             data,
             client_ip=request.client.host if request.client else "unknown",
         )
+    )
+    from app.modules.users.service import UserService
+
+    return UserService(service.db).get_organization_actor_for_authorization(
+        updated.id, current.auth_session.active_organization_id
     )
 
 

@@ -1194,3 +1194,7 @@ CONFIRMADO na candidata 20261129_0057: preferencias operacionais TRIPS/OCCURRENC
 CONFIRMADO na candidata 20261129_0058: external_commands e registration_imports recebem organization_id obrigatorio e FK composta para a membership do ator. A unicidade de recibos e de importacoes passa a incluir organization_id. Registros importados sao validados pelo banco contra a organizacao do recibo. O backfill exige origem legada comprovada; downgrade recusa linhas de outra organizacao.
 
 CONFIRMADO na candidata 20261129_0059: audit_events recebe organization_id obrigatorio, FK composta para membership do ator e indice por organizacao/data/id. Trigger valida a entidade polimorfica contra a mesma organizacao; tipos globais legados sao limitados a organizacao legada. Backfill exige prova de ator e entidade legados. Downgrade recusa registros de outra organizacao.
+
+CONFIRMADO na candidata 20261130_0060: auditoria institucional aceita o ID da própria organização como origem de COMPANY_PROFILE, preservando a validação 0059 de todos os demais tipos e do singleton legado. Downgrade recusa eventos institucionais sem representação no contrato anterior.
+
+CONFIRMADO na candidata 0060: auth_sessions registra authorization_organization_id, authorization_role, authorization_profile_id e authorization_driver_id, preenchidos da membership durante o upgrade e na emissão. Alteração dos fatos contextuais revoga a sessão na próxima validação; snapshots ausentes são recusados. Campos globais de compatibilidade não concedem permissão.

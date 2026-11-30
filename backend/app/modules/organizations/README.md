@@ -1,5 +1,9 @@
 # Organizações — fundação SaaS
 
+CONFIRMADO nesta candidata: a autorização operacional usa a membership da organização ativa, com papel, perfil e motorista contextuais. A sessão de banco recebe o contexto autenticado antes dos serviços operacionais; queries ORM e gravações preservam esse escopo. A CNH nativa continua um catálogo global protegido. A 0060 registra o snapshot contextual da sessão e a origem institucional da auditoria. As seções de fundação abaixo descrevem as etapas históricas, não um bloqueio atual à empresa B.
+
+Cadastro de homologação: `LOADX_TEST_PROVISIONING=1 python -m scripts.provision_test_organizations --help`. O comando exige confirmação do host/banco por argumentos, UUID da execução e senhas via prompt oculto; não configura infraestrutura ou credenciais externas. Reutilizar o UUID repete o cadastro sem duplicar empresas ou restaurar privilégios alterados. Use o mesmo email nas duas empresas para testar o seletor, com MFA normal.
+
 Este módulo é proprietário do registro de organizações, memberships, convites e
 concessão do proprietário da plataforma.
 

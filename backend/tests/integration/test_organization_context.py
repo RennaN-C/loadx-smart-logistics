@@ -82,9 +82,14 @@ def test_context_resolution_never_falls_back_to_a_different_organization(
     with session_factory() as db:
         user, _ = _actor(db)
         other = _other_membership(db, user.id)
+        foreign = Organization(
+            legal_name="Empresa sem vínculo", display_name="Empresa sem vínculo"
+        )
+        db.add(foreign)
+        db.flush()
         target = {
             "missing": None,
-            "foreign": other.organization_id,
+            "foreign": foreign.id,
             "unknown": uuid.uuid4(),
         }[invalid_context]
         assert OrganizationContextService(db).resolve(user.id, target) is None
@@ -92,17 +97,17 @@ def test_context_resolution_never_falls_back_to_a_different_organization(
             OrganizationMembershipRepository(db).get_active_membership(
                 user.id, other.organization_id
             )
-            is None
+            is not None
         )
 
 
 @pytest.mark.parametrize("status", ["SUSPENDED", "REMOVED"])
-def test_other_active_admin_membership_cannot_replace_suspended_legacy_context(
+def test_suspended_context_is_revoked_and_fresh_login_can_select_another_active_membership(
     session_factory, status
 ):
     with session_factory() as db:
         user, membership = _actor(db)
-        _other_membership(db, user.id)
+        other = _other_membership(db, user.id)
         sessions = AuthSessionService(db)
         issued = sessions.create_session(user.id)
         membership.status = status
@@ -116,8 +121,12 @@ def test_other_active_admin_membership_cannot_replace_suspended_legacy_context(
             sessions.resolve_session(issued.token)
         db.refresh(issued.auth_session)
         assert issued.auth_session.revoked_at is not None
-        with pytest.raises(AuthSessionInvalidError):
-            sessions.create_session(user.id)
+        fresh = sessions.create_session(user.id)
+        assert fresh.auth_session.active_organization_id == other.organization_id
+        assert (
+            sessions.resolve_session(fresh.token).organization_context.role == "ADMIN"
+        )
+        assert user.role == "CHECKER"
 
 
 @pytest.mark.parametrize("status", ["PENDING", "SUSPENDED", "CANCELED"])
@@ -207,7 +216,7 @@ def test_user_without_membership_has_no_context(session_factory):
 
 
 @pytest.mark.parametrize("stale_source", ["membership", "global_user"])
-def test_role_disagreement_revokes_session_and_blocks_operational_authorization(
+def test_global_compatibility_fields_do_not_grant_permissions_and_membership_changes_revoke(
     client, session_factory, stale_source
 ):
     with session_factory() as db:
@@ -223,15 +232,27 @@ def test_role_disagreement_revokes_session_and_blocks_operational_authorization(
         db.commit()
 
         response = client.get("/api/v1/access-profiles/permissions", headers=headers)
-        assert response.status_code == 401
-        assert response.json()["code"] == "AUTH_INVALID_TOKEN"
-        db.refresh(issued.auth_session)
-        assert issued.auth_session.revoked_at is not None
-        with pytest.raises(AuthSessionInvalidError):
-            sessions.create_session(user_id)
+        if stale_source == "membership":
+            # A stale global ADMIN flag cannot elevate a CHECKER membership.
+            assert response.status_code == 403
+            assert (
+                sessions.resolve_session(issued.token).organization_context.role
+                == "CHECKER"
+            )
+        else:
+            # An actual membership permission change invalidates its old snapshot.
+            assert response.status_code == 401
+            db.refresh(issued.auth_session)
+            assert issued.auth_session.revoked_at is not None
+            assert (
+                sessions.resolve_session(
+                    sessions.create_session(user_id).token
+                ).organization_context.role
+                == "ADMIN"
+            )
 
 
-def test_custom_profile_disagreement_refuses_session_even_when_roles_match(
+def test_custom_profile_comes_from_membership_and_changes_revoke(
     session_factory,
 ):
     with session_factory() as db:
@@ -245,11 +266,21 @@ def test_custom_profile_disagreement_refuses_session_even_when_roles_match(
         membership.custom_profile_id = second.id
         db.flush()
 
+        sessions = AuthSessionService(db)
+        issued = sessions.create_session(user.id)
+        assert (
+            sessions.resolve_session(
+                issued.token
+            ).organization_context.custom_profile_id
+            == second.id
+        )
+        membership.custom_profile_id = first.id
+        db.commit()
         with pytest.raises(AuthSessionInvalidError):
-            AuthSessionService(db).create_session(user.id)
+            sessions.resolve_session(issued.token)
 
 
-def test_driver_disagreement_refuses_session_even_when_roles_match(session_factory):
+def test_driver_comes_from_membership_and_changes_revoke(session_factory):
     with session_factory() as db:
         user, membership = _actor(db)
         driver = Driver(
@@ -265,8 +296,17 @@ def test_driver_disagreement_refuses_session_even_when_roles_match(session_facto
         membership.driver_id = driver.id
         db.flush()
 
+        sessions = AuthSessionService(db)
+        issued = sessions.create_session(user.id)
+        assert (
+            sessions.resolve_session(issued.token).organization_context.driver_id
+            == driver.id
+        )
+        assert user.driver_id is None
+        membership.driver_id = None
+        db.commit()
         with pytest.raises(AuthSessionInvalidError):
-            AuthSessionService(db).create_session(user.id)
+            sessions.resolve_session(issued.token)
 
 
 def test_context_replacement_rotates_token_and_csrf_without_extending_absolute_expiry(
@@ -315,6 +355,8 @@ def test_refused_context_keeps_the_original_authorized_session(
     with session_factory() as db:
         user, _ = _actor(db)
         other = _other_membership(db, user.id)
+        other.status = "SUSPENDED"
+        db.flush()
         sessions = AuthSessionService(db)
         prior = sessions.create_session(user.id)
         organization = {
@@ -431,6 +473,11 @@ def test_organization_options_expose_only_eligible_membership(client, session_fa
             "active_organization_id": str(LEGACY_ORGANIZATION_ID),
             "organizations": [
                 {
+                    "id": str(other.organization_id),
+                    "display_name": "Empresa B",
+                    "role": "ADMIN",
+                },
+                {
                     "id": str(LEGACY_ORGANIZATION_ID),
                     "display_name": legal.display_name,
                     "role": "CHECKER",
@@ -477,6 +524,9 @@ def test_http_switch_refuses_unavailable_target_without_new_cookie(
             if has_membership
             else uuid.uuid4()
         )
+        if has_membership:
+            db.get(Organization, target).status = "SUSPENDED"
+            db.flush()
         prior = AuthSessionService(db).create_session(user.id)
         headers = {
             "Cookie": f"{settings.session_cookie_name}={prior.token}",

@@ -120,10 +120,13 @@ def test_chat_context_rejects_diagnostic_from_another_organization():
     assert caught.value.code == "ASSISTANT_DIAGNOSTIC_INVALID"
 
 
-def test_assistant_http_dependency_rejects_other_organization():
+def test_assistant_http_dependency_rejects_a_session_outside_the_bound_organization():
+    from app.database.tenancy import SCOPE_KEY
+
+    db = SimpleNamespace(info={SCOPE_KEY: uuid.uuid4()})
     session = SimpleNamespace(
         auth_session=SimpleNamespace(active_organization_id=uuid.uuid4())
     )
     with pytest.raises(ApiError) as caught:
-        get_assistant_service(None, session)
+        get_assistant_service(db, session)
     assert caught.value.status_code == 403

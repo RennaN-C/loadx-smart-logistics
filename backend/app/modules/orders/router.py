@@ -8,9 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.core.search import SearchQuery
-from app.database.session import get_db
 from app.modules.access_profiles.catalog import Permission, has_permission
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.orders.models import Order
 from app.modules.orders.schemas import (
     OrderCreate,
@@ -36,7 +35,9 @@ OrderReader = Annotated[User, Depends(require_permission("loadx.orders.read"))]
 OrderManager = Annotated[User, Depends(require_permission("loadx.orders.manage"))]
 
 
-def get_order_service(db: Annotated[Session, Depends(get_db)]) -> OrderService:
+def get_order_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> OrderService:
     return OrderService(db)
 
 

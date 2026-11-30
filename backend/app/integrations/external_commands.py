@@ -83,3 +83,35 @@ class BoundExternalActorResolver:
         if actor_id is None:
             raise ExternalCommandError(ExternalCommandErrorCode.FORBIDDEN)
         return actor_id
+
+
+class HmacIntegrationRegistryAuthenticator:
+    """Resolve a bounded set of independently signed trusted integrations.
+
+    There is no tenant hint in the request: a unique verified key determines the
+    integration and its organization. All configured signatures are compared.
+    """
+
+    def __init__(self, authenticators):
+        self.authenticators = tuple(authenticators)
+        keys = [item.key.get_secret_value() for item in self.authenticators]
+        identities = [item.integration.integration_id for item in self.authenticators]
+        if (
+            not 1 <= len(keys) <= 20
+            or len(set(keys)) != len(keys)
+            or len(set(identities)) != len(identities)
+        ):
+            raise ValueError(
+                "Integration identities and signing keys must be unique (maximum 20)."
+            )
+
+    def authenticate(self, body: bytes, signature: str) -> TrustedIntegration:
+        matched = []
+        for authenticator in self.authenticators:
+            try:
+                matched.append(authenticator.authenticate(body, signature))
+            except ExternalCommandError:
+                continue
+        if len(matched) != 1:
+            raise ExternalCommandError(ExternalCommandErrorCode.AUTHENTICITY_INVALID)
+        return matched[0]

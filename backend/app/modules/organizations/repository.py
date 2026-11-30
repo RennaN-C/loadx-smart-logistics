@@ -59,8 +59,11 @@ class OrganizationMembershipRepository:
         return membership
 
     def active_organization_id_for_user(self, user_id: uuid.UUID) -> uuid.UUID | None:
-        membership = self.get_active_membership(user_id, LEGACY_ORGANIZATION_ID)
-        return membership.organization_id if membership is not None else None
+        memberships = self.list_available_organizations(user_id)
+        return next(
+            (row[0] for row in memberships if row[0] == LEGACY_ORGANIZATION_ID),
+            memberships[0][0] if memberships else None,
+        )
 
     def get_active_membership(
         self, user_id: uuid.UUID, organization_id: uuid.UUID
@@ -94,7 +97,6 @@ class OrganizationMembershipRepository:
                 Organization, Organization.id == OrganizationMembership.organization_id
             )
             .where(
-                OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
                 OrganizationMembership.user_id == user_id,
                 OrganizationMembership.status == "ACTIVE",
                 Organization.status == "ACTIVE",

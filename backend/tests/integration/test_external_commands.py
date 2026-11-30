@@ -291,7 +291,15 @@ def test_duplicate_rechecks_current_user_state_and_expiry(scenario):
     body = scenario.body()
     scenario.service().process(body, sign(body))
     with scenario.factory() as db:
-        db.get(User, scenario.actors["manager"]).role = "CHECKER"
+        from app.modules.organizations.models import OrganizationMembership
+
+        membership = db.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == LEGACY_ORGANIZATION_ID,
+                OrganizationMembership.user_id == scenario.actors["manager"],
+            )
+        )
+        membership.role = "CHECKER"
         db.commit()
     with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):
         scenario.service().process(body, sign(body))

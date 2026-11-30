@@ -4,13 +4,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
 from app.modules.auth.dependencies import (
-    AUTH_FORBIDDEN_MESSAGE,
     get_current_session,
+    get_organization_db,
     require_roles,
 )
 from app.modules.auth.sessions import ResolvedAuthSession
@@ -24,7 +22,6 @@ from app.modules.notifications.outbox_schemas import (
 )
 from app.modules.notifications.outbox_service import OutboxService
 from app.modules.notifications.schemas import EventType
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 
 router = APIRouter(
@@ -36,12 +33,10 @@ Admin = Annotated[User, Depends(require_roles("ADMIN"))]
 
 
 def get_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> OutboxService:
     # The administrative API uses a shared queue until G10 scopes its rows.
-    if session.auth_session.active_organization_id != LEGACY_ORGANIZATION_ID:
-        raise ApiError(403, "AUTH_FORBIDDEN", AUTH_FORBIDDEN_MESSAGE)
     return OutboxService(
         db, organization_id=session.auth_session.active_organization_id
     )

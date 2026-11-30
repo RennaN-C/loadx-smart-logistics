@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
 from app.modules.access_profiles.catalog import CATALOG
 from app.modules.access_profiles.schemas import (
     PermissionRead,
@@ -16,7 +15,7 @@ from app.modules.access_profiles.schemas import (
     ProfileWrite,
 )
 from app.modules.access_profiles.service import ProfileService
-from app.modules.auth.dependencies import require_roles
+from app.modules.auth.dependencies import get_organization_db, require_roles
 from app.modules.users.models import User
 
 router = APIRouter(
@@ -27,7 +26,7 @@ router = APIRouter(
 Admin = Annotated[User, Depends(require_roles("ADMIN"))]
 
 
-def get_service(db: Annotated[Session, Depends(get_db)]) -> ProfileService:
+def get_service(db: Annotated[Session, Depends(get_organization_db)]) -> ProfileService:
     return ProfileService(db)
 
 

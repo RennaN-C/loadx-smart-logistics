@@ -10,13 +10,13 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.cancellation_service import TripCancellation
 from app.modules.deliveries.exception_models import DeliveryException
 from app.modules.deliveries.interruption_service import TripInterruptionEvent
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.load_planning.models import LoadPlan
 from app.modules.occurrences.models import Occurrence
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.reports.service import ReportService
 
 _PDF_LABELS = {
@@ -99,7 +99,7 @@ class ManagementReportService:
         trip_scope = (
             select(Trip.id)
             .join(LoadPlan, LoadPlan.id == Trip.load_plan_id)
-            .where(Trip.organization_id == LEGACY_ORGANIZATION_ID)
+            .where(Trip.organization_id == organization_id_for(self.db))
         )
         if filters.driver_id is not None:
             trip_scope = trip_scope.where(Trip.driver_id == filters.driver_id)

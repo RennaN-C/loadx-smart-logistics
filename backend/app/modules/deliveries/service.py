@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
 from app.database.integrity import get_integrity_constraint_name
+from app.database.tenancy import organization_id_for
 from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.deliveries.models import (
     DELIVERY_STATUS_VALUES,
@@ -23,7 +24,6 @@ from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.orders.models import Order
 from app.modules.orders.service import OrderService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.schemas import StatusHistoryCreate
 from app.modules.status_history.service import StatusHistoryService
@@ -132,14 +132,13 @@ class TripService:
         self,
         db: Session,
         *,
-        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
+        organization_id: uuid.UUID | None = None,
         loading_reference_service: LoadingReferenceService | None = None,
         notification_service: OperationalNotificationService | None = None,
     ) -> None:
-        if organization_id != LEGACY_ORGANIZATION_ID:
-            raise TripAccessForbiddenError
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.repository = TripRepository(db, organization_id)
         self.driver_service = DriverService(db)
         self.load_plan_reference_service = LoadPlanReferenceService(db, organization_id)

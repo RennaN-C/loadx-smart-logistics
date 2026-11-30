@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
 from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.auth.dependencies import (
     get_current_session,
+    get_organization_db,
     require_any_permission,
     require_permission,
 )
@@ -23,11 +23,10 @@ from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.deliveries.schemas import DeliveryRead
 from app.modules.drivers.service import DriverNotFoundError, DriverService
 from app.modules.loading.reference_service import LoadingReferenceService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 
 router = APIRouter(tags=["operations"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_organization_db)]
 LoadingReader = Annotated[User, Depends(require_permission("loadx.loading.read"))]
 DeliveryReader = Annotated[
     User, Depends(require_any_permission("loadx.deliveries.read", "loadx.trips.own"))
@@ -79,8 +78,6 @@ def list_deliveries(
     status: DeliveryStatus | None = None,
 ) -> PageResponse[DeliveryRead]:
     organization_id = session.auth_session.active_organization_id
-    if organization_id != LEGACY_ORGANIZATION_ID:
-        raise ApiError(403, "AUTH_FORBIDDEN", "Organização operacional indisponível.")
     if has_permission(current_user, Permission.DELIVERIES_READ):
         driver_id = None
     else:

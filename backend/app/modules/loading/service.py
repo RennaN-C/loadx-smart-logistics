@@ -3,10 +3,10 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.load_planning.reference_service import LoadPlanReferenceService
 from app.modules.loading.models import LoadingSession, LoadingSessionItem
 from app.modules.loading.repository import LoadingRepository
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.trucks.service import TruckService
 from app.shared.record_lifecycle import ensure_record_active
 
@@ -44,13 +44,10 @@ class LoadingOrganizationNotEnabledError(Exception):
 
 
 class LoadingService:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
-        if organization_id != LEGACY_ORGANIZATION_ID:
-            raise LoadingOrganizationNotEnabledError
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.repository = LoadingRepository(db, organization_id)
         self.load_plan_reference_service = LoadPlanReferenceService(db, organization_id)
         self.truck_service = TruckService(db)

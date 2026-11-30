@@ -16,11 +16,11 @@ class OrderReferenceService:
         )
 
     @staticmethod
-    def planning_status_projection():
+    def planning_status_projection(organization_id=None):
         return select(
             Order.id.label("order_id"),
             Order.status,
-            Order.id.in_(DeliveryReferenceService.delivered_order_ids()).label(
-                "has_delivered_leg"
-            ),
+            Order.id.in_(
+                DeliveryReferenceService.delivered_order_ids(organization_id)
+            ).label("has_delivered_leg"),
         ).subquery()

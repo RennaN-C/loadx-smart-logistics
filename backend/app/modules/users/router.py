@@ -8,8 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.core.search import SearchQuery
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.users.models import User
 from app.modules.users.schemas import (
     UserCreate,
@@ -32,7 +31,9 @@ router = APIRouter(prefix="/users", tags=["users"])
 AdminUser = Annotated[User, Depends(require_permission("loadx.users.manage"))]
 
 
-def get_user_service(db: Annotated[Session, Depends(get_db)]) -> UserService:
+def get_user_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> UserService:
     return UserService(db)
 
 

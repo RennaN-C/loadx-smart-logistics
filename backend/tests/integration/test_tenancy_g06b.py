@@ -11,14 +11,15 @@ from alembic.operations import Operations
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.database.tenancy import bind_organization
 from app.modules.load_planning.models import LoadPlanOrder
 from app.modules.load_planning.repository import LoadPlanRepository
 from app.modules.loading.models import LoadingSession, LoadingSessionItem
 from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.loading.repository import LoadingRepository
 from app.modules.loading.service import (
-    LoadingOrganizationNotEnabledError,
     LoadingService,
+    LoadingSessionNotFoundError,
 )
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from tests.integration.test_deliveries_api import seed_operational_scenario
@@ -262,11 +263,11 @@ def test_database_rejects_cross_tenant_item_and_wrong_plan_in_same_tenant(
             )
 
 
-def test_repository_rejects_foreign_graph_and_service_keeps_second_org_disabled(
+def test_repository_rejects_foreign_graph_and_contextual_service_reads_own_loading(
     loading_pair,
     session_factory,
 ):
-    scenario, _, foreign = loading_pair
+    scenario, local, foreign = loading_pair
     with session_factory() as db:
         forged = LoadingSession(
             organization_id=foreign["organization"],
@@ -290,8 +291,11 @@ def test_repository_rejects_foreign_graph_and_service_keeps_second_org_disabled(
         )
         with pytest.raises(ValueError, match="different organization or plan"):
             LoadingRepository(db).add(invalid_child)
-        with pytest.raises(LoadingOrganizationNotEnabledError):
-            LoadingService(db, foreign["organization"])
+        bind_organization(db, foreign["organization"])
+        service = LoadingService(db, foreign["organization"])
+        assert service.get_session(foreign["session"]).id == foreign["session"]
+        with pytest.raises(LoadingSessionNotFoundError):
+            service.get_session(uuid.UUID(local["id"]))
 
 
 def test_downgrade_refuses_foreign_loading_without_altering_schema_or_rows(

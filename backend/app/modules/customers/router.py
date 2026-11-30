@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.core.search import SearchQuery
-from app.database.session import get_db
 from app.integrations.viacep import (
     HTTPViaCEPProvider,
     ViaCEPAddress,
@@ -20,7 +19,7 @@ from app.integrations.viacep import (
     ViaCEPUnavailableError,
     normalize_cep,
 )
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.customers.models import Customer
 from app.modules.customers.schemas import (
     CustomerCreate,
@@ -41,7 +40,9 @@ CustomerReader = Annotated[User, Depends(require_permission("loadx.customers.rea
 CustomerManager = Annotated[User, Depends(require_permission("loadx.customers.manage"))]
 
 
-def get_customer_service(db: Annotated[Session, Depends(get_db)]) -> CustomerService:
+def get_customer_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> CustomerService:
     return CustomerService(db)
 
 

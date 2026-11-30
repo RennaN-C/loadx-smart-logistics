@@ -36,7 +36,7 @@ def create_foundation_user(db: Session) -> User:
     )
 
 
-def test_session_requires_legacy_membership_even_when_another_is_active(
+def test_session_can_select_active_membership_when_legacy_is_suspended(
     session_factory,
 ) -> None:
     with session_factory() as db:
@@ -57,8 +57,12 @@ def test_session_requires_legacy_membership_even_when_another_is_active(
         )
         db.commit()
 
-        with pytest.raises(AuthSessionInvalidError):
-            AuthSessionService(db).create_session(user.id)
+        sessions = AuthSessionService(db)
+        issued = sessions.create_session(user.id)
+        assert issued.auth_session.active_organization_id == organization.id
+        assert (
+            sessions.resolve_session(issued.token).organization_context.role == "ADMIN"
+        )
 
 
 @pytest.mark.parametrize("path", ["/api/v1/auth/me", "/api/v1/products"])
@@ -341,6 +345,9 @@ def test_organization_migration_backfills_legacy_profile_users_and_sessions(
         ),
         import_module("migrations.versions.20261129_0058_scope_ingress"),
         import_module("migrations.versions.20261129_0059_scope_audit_events"),
+        import_module(
+            "migrations.versions.20261130_0060_organization_institution_audit"
+        ),
     ]
     now = datetime.now(UTC)
     user_id = uuid.uuid4()

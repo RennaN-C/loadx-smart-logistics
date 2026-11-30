@@ -579,6 +579,15 @@ def test_admin_user_list_filters_before_pagination_and_omits_credentials(
                     created_at=stamp,
                 )
             )
+        db.flush()
+        from sqlalchemy import select
+
+        from app.modules.organizations.repository import (
+            OrganizationMembershipRepository,
+        )
+
+        for fixture_user in db.scalars(select(User)).all():
+            OrganizationMembershipRepository(db).sync_legacy_membership(fixture_user)
         db.commit()
     params = {
         "search": " SÃO LUÍS %_\\ ",
@@ -660,6 +669,15 @@ def test_user_list_resolves_driver_names_in_one_bounded_query(
                     active=True,
                 )
             )
+        db.flush()
+        from sqlalchemy import select
+
+        from app.modules.organizations.repository import (
+            OrganizationMembershipRepository,
+        )
+
+        for fixture_user in db.scalars(select(User)).all():
+            OrganizationMembershipRepository(db).sync_legacy_membership(fixture_user)
         db.commit()
     statements = []
     connection = session_factory.kw["bind"]

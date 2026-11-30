@@ -13,13 +13,12 @@ from app.core.config import settings
 from app.core.security_events import SecurityEvent, emit_security_event
 from app.modules.auth.identity_repository import IdentityRepository
 from app.modules.auth.models import AuthSession, AuthTrustedDevice
+from app.modules.auth.organization_policy import requires_mfa
 from app.modules.auth.repository import AuthSessionRepository
 from app.modules.auth.schemas import (
-    MFA_REQUIRED_ROLES,
     OrganizationOptionRead,
     OrganizationSessionRead,
 )
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.organizations.service import (
     OrganizationContextService,
     ResolvedOrganizationContext,
@@ -95,12 +94,12 @@ class AuthSessionService:
         ):
             raise AuthSessionInvalidError
         organization_context = self.organization_contexts.resolve(
-            user_id, LEGACY_ORGANIZATION_ID
+            user_id,
+            self.organization_contexts.repository.active_organization_id_for_user(
+                user_id
+            ),
         )
-        if (
-            organization_context is None
-            or not organization_context.matches_legacy_authorization(user)
-        ):
+        if organization_context is None:
             raise AuthSessionInvalidError
         if password_only:
             trusted_device = self._validate_login_factor(user, trusted_device_token)
@@ -128,11 +127,18 @@ class AuthSessionService:
         now: datetime,
         absolute_expires_at: datetime,
     ) -> IssuedAuthSession:
+        context = self.organization_contexts.resolve(user_id, organization_id)
+        if context is None:
+            raise AuthSessionInvalidError
         token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
         auth_session = self.repository.add(
             AuthSession(
                 user_id=user_id,
                 active_organization_id=organization_id,
+                authorization_organization_id=context.organization_id,
+                authorization_role=context.role,
+                authorization_profile_id=context.custom_profile_id,
+                authorization_driver_id=context.driver_id,
                 token_hash=self.hash_token(token),
                 created_at=now,
                 last_seen_at=now,
@@ -161,7 +167,7 @@ class AuthSessionService:
         from app.modules.auth.trusted_device_service import TrustedDeviceService
 
         factor = IdentityRepository(self.db).find_factor(user.id, for_update=True)
-        if user.role not in MFA_REQUIRED_ROLES and not (factor and factor.enabled):
+        if not requires_mfa(self.db, user) and not (factor and factor.enabled):
             return None
         device = TrustedDeviceService(
             self.db, now_provider=self.now_provider
@@ -195,9 +201,16 @@ class AuthSessionService:
         organization_context = self.organization_contexts.resolve(
             user.id, auth_session.active_organization_id
         )
-        if (
-            organization_context is None
-            or not organization_context.matches_legacy_authorization(user)
+        if organization_context is None or (
+            auth_session.authorization_organization_id,
+            auth_session.authorization_role,
+            auth_session.authorization_profile_id,
+            auth_session.authorization_driver_id,
+        ) != (
+            organization_context.organization_id,
+            organization_context.role,
+            organization_context.custom_profile_id,
+            organization_context.driver_id,
         ):
             self.repository.revoke(auth_session, now)
             self.db.commit()
@@ -243,7 +256,7 @@ class AuthSessionService:
             if organization_id == current.organization_id
             else self.organization_contexts.resolve(user.id, organization_id)
         )
-        if target is None or not target.matches_legacy_authorization(user):
+        if target is None:
             self.db.rollback()
             raise AuthOrganizationUnavailableError
 

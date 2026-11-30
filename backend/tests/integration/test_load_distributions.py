@@ -39,7 +39,10 @@ from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.service import StatusHistoryService
 from app.modules.trucks.models import Truck
 from app.modules.users.models import User
-from tests.integration.auth_helpers import delete_fixture_organization_context
+from tests.integration.auth_helpers import (
+    delete_fixture_organization_context,
+    issue_session_headers,
+)
 from tests.integration.test_load_planning_api import (
     create_authenticated_user,
     seed_planning_scenario,
@@ -638,6 +641,8 @@ def test_admin_can_create_and_approve_distribution(distribution_scenario):
         OrganizationMembershipRepository(db).sync_legacy_membership(user)
         db.commit()
     try:
+        assert s.post(data=s.payload()).status_code == 401
+        s.user.headers.update(issue_session_headers(s.factory, s.user.id))
         response = s.post(data=s.payload())
         assert response.status_code == 201, response.text
         approved = s.post(f"/{response.json()['id']}/approve")
@@ -994,6 +999,8 @@ def test_oc88_optimize_allows_admin(
         db.commit()
 
     try:
+        assert _oc88_optimize(s).status_code == 401
+        s.user.headers.update(issue_session_headers(s.factory, s.user.id))
         response = _oc88_optimize(s)
 
         assert response.status_code == 201, response.text
@@ -1141,6 +1148,11 @@ def test_loxi_explains_actual_distribution_parts_and_blocks_unapproved_checker(
         OrganizationMembershipRepository(db).sync_legacy_membership(user)
         db.commit()
     try:
+        stale = s.client.post(
+            "/api/v1/assistant/messages", headers=s.user.headers, json=payload
+        )
+        assert stale.status_code == 401
+        s.user.headers.update(issue_session_headers(s.factory, s.user.id))
         denied = s.client.post(
             "/api/v1/assistant/messages", headers=s.user.headers, json=payload
         )

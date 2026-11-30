@@ -8,8 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.core.search import SearchQuery
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.trucks.models import Truck
 from app.modules.trucks.operational_status_service import TruckOperationalStatusService
 from app.modules.trucks.schemas import (
@@ -31,12 +30,14 @@ TruckReader = Annotated[User, Depends(require_permission("loadx.trucks.read"))]
 TruckManager = Annotated[User, Depends(require_permission("loadx.trucks.manage"))]
 
 
-def get_truck_service(db: Annotated[Session, Depends(get_db)]) -> TruckService:
+def get_truck_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> TruckService:
     return TruckService(db)
 
 
 def get_truck_operational_status_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
 ) -> TruckOperationalStatusService:
     return TruckOperationalStatusService(db)
 

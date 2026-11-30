@@ -142,6 +142,9 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
                 "migrations.versions.20261128_0052_scope_occurrences"
             )
             import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261129_0059_scope_audit_events"
             ).downgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
@@ -191,6 +194,9 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
             import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
             import_module(
                 "migrations.versions.20261129_0059_scope_audit_events"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261130_0060_organization_institution_audit"
             ).upgrade()
         event = db.scalar(select(DeliveryException))
         assert (

@@ -8,8 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
 from app.core.search import SearchQuery
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.drivers.models import Driver
 from app.modules.drivers.operational_status_service import (
     DriverOperationalStatusService,
@@ -35,12 +34,14 @@ DriverReader = Annotated[User, Depends(require_permission("loadx.drivers.read"))
 DriverManager = Annotated[User, Depends(require_permission("loadx.drivers.manage"))]
 
 
-def get_driver_service(db: Annotated[Session, Depends(get_db)]) -> DriverService:
+def get_driver_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> DriverService:
     return DriverService(db)
 
 
 def get_driver_operational_status_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
 ) -> DriverOperationalStatusService:
     return DriverOperationalStatusService(db)
 

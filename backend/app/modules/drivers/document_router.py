@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
+from app.modules.auth.dependencies import get_organization_db
 from app.modules.drivers.document_schemas import (
     DriverDocumentCreate,
     DriverDocumentPolicyRead,
@@ -29,7 +29,9 @@ router = APIRouter(
 )
 
 
-def get_service(db: Annotated[Session, Depends(get_db)]) -> DocumentService:
+def get_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> DocumentService:
     return DocumentService(db)
 
 

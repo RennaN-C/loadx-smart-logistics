@@ -10,6 +10,7 @@ from app.core.observability import (
     emit_operational_event,
     request_id_context,
 )
+from app.database.tenancy import bind_organization
 from app.integrations.whatsapp import WhatsAppProvider
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.drivers.service import DriverService
@@ -140,6 +141,7 @@ class OperationalNotificationService:
     def _simulate_claimed(self, db: Session, identifier: uuid.UUID) -> None:
         repository = OperationalNotificationRepository(db)
         row = repository.get(identifier)
+        bind_organization(db, row.organization_id)
         trip = DeliveryReferenceService(db).get_trip_for_notification(row.trip_id)
         driver = DriverService(db).get_driver_for_update(row.recipient_driver_id)
         if (

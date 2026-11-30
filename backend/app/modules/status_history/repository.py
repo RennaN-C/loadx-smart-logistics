@@ -9,13 +9,13 @@ from sqlalchemy import String, asc, desc, func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.modules.access_profiles.models import AccessProfile
 from app.modules.customers.models import Customer, CustomerAddress
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.drivers.models import Driver
 from app.modules.load_planning.models import LoadPlan
 from app.modules.orders.models import Order
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.models import Product
 from app.modules.status_history.models import AuditEvent, StatusHistory
 from app.modules.trucks.models import Truck
@@ -38,11 +38,10 @@ class AuditEntryRecord:
 
 
 class StatusHistoryRepository:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def list(
         self, entity_type: str | None = None, entity_id: uuid.UUID | None = None

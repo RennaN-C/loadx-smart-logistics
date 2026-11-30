@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.database.tenancy import organization_id_for
 from app.modules.load_planning.distribution_models import (
     LoadDistribution,
     LoadDistributionOrder,
@@ -11,15 +12,13 @@ from app.modules.load_planning.distribution_models import (
     LoadDistributionVolume,
 )
 from app.modules.load_planning.models import LoadPlan
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 class LoadDistributionRepository:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def get(
         self, identifier: uuid.UUID, *, for_update: bool = False

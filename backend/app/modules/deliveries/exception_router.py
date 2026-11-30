@@ -6,11 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ApiError
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
 from app.modules.auth.dependencies import (
     get_current_session,
+    get_organization_db,
     require_any_permission,
     require_permission,
 )
@@ -34,7 +33,6 @@ from app.modules.deliveries.interruption_service import (
     TripInterruptionRequest,
     TripInterruptionService,
 )
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 
 router = APIRouter(tags=["deliveries"])
@@ -44,7 +42,7 @@ Reader = Annotated[
 Operator = Annotated[
     User, Depends(require_any_permission("loadx.deliveries.manage", "loadx.trips.own"))
 ]
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_organization_db)]
 Manager = Annotated[User, Depends(require_permission("loadx.trips.manage"))]
 
 
@@ -52,8 +50,6 @@ def get_operational_organization(
     session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> uuid.UUID:
     organization_id = session.auth_session.active_organization_id
-    if organization_id != LEGACY_ORGANIZATION_ID:
-        raise ApiError(403, "AUTH_FORBIDDEN", "Organização operacional indisponível.")
     return organization_id
 
 

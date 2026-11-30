@@ -4,10 +4,10 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.load_planning.distribution_repository import LoadDistributionRepository
 from app.modules.load_planning.optimizer.contracts import VolumeIdentity
 from app.modules.load_planning.repository import LoadPlanRepository
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,9 +46,8 @@ class DistributionOrderReference:
 class LoadPlanReferenceService:
     """Public cross-module queries owned by load planning."""
 
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
+        organization_id = organization_id_for(db, organization_id)
         self.repository = LoadPlanRepository(db, organization_id)
         self.distributions = LoadDistributionRepository(db, organization_id)
 

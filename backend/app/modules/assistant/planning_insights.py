@@ -1,3 +1,5 @@
+from app.modules.organizations.service import refresh_authorization
+
 """Audited, bounded planning history and explanation based on persisted facts.
 
 The LLM is not allowed to select arbitrary plans or invent optimizer decisions.
@@ -125,7 +127,7 @@ def planning_insight(db: Session, user: User, data: ChatRequest) -> ChatResponse
     if kind is None:
         return None
     # Permission changes between turns must take effect before any plan lookup.
-    db.refresh(user)
+    refresh_authorization(db, user)
     if not user.active or not has_permission(user, "loadx.planning.read"):
         return ChatResponse(
             source="GUARDRAIL",
@@ -384,7 +386,7 @@ def _comparison(db: Session, user: User, data: ChatRequest) -> ChatResponse | No
 
 
 def _distribution(db: Session, user: User, data: ChatRequest) -> ChatResponse:
-    db.refresh(user)
+    refresh_authorization(db, user)
     if not user.active or not has_permission(user, "loadx.planning.read"):
         raise ApiError(403, "AUTH_FORBIDDEN", "Distribuição não autorizada.")
     try:

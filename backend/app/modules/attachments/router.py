@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.integrations.evidence_storage import EvidenceStorage, EvidenceStorageError
 from app.modules.attachments.schemas import (
     AttachmentCreate,
@@ -23,7 +22,11 @@ from app.modules.attachments.service import (
     AttachmentRevokedError,
     AttachmentService,
 )
-from app.modules.auth.dependencies import get_current_session, get_current_user
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_current_user,
+    get_organization_db,
+)
 from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.evidence_content import EvidenceContentInvalidError
 from app.modules.deliveries.evidence_router import get_evidence_storage
@@ -46,7 +49,7 @@ Actor = Annotated[User, Depends(get_current_user)]
 
 
 def get_attachment_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> AttachmentService:
     return AttachmentService(

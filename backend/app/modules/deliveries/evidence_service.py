@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
 from app.core.security_events import SecurityEvent, emit_security_event
+from app.database.tenancy import organization_id_for
 from app.integrations.evidence_storage import EvidenceStorage, EvidenceStorageError
 from app.modules.deliveries.evidence_content import validate_evidence_content
 from app.modules.deliveries.evidence_models import DeliveryEvidence
@@ -18,7 +19,6 @@ from app.modules.deliveries.evidence_schemas import (
 )
 from app.modules.deliveries.schemas import DeliveryReceiptRead
 from app.modules.deliveries.service import TripAccessForbiddenError, TripService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 from app.modules.users.service import UserService
 
@@ -41,11 +41,12 @@ class DeliveryEvidenceService:
         db: Session,
         storage: EvidenceStorage,
         *,
-        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
+        organization_id: uuid.UUID | None = None,
     ) -> None:
         self.db = db
         self.storage = storage
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.repository = DeliveryEvidenceRepository(db, organization_id)
         self.trip_service = TripService(db, organization_id=organization_id)
 

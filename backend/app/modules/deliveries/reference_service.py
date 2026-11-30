@@ -6,9 +6,9 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.deliveries.repository import TripRepository
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,15 +30,17 @@ class DeliveryStatusCounts:
 class DeliveryReferenceService:
     """Public read boundary for modules that reference deliveries."""
 
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.repository = TripRepository(db, organization_id)
 
     @staticmethod
-    def plan_operation_projection(organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID):
+    def plan_operation_projection(organization_id=None):
+        from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+
+        organization_id = organization_id or LEGACY_ORGANIZATION_ID
         """Composable public projection; no recipient or driver personal data."""
         legs = (
             select(
@@ -68,7 +70,10 @@ class DeliveryReferenceService:
         )
 
     @staticmethod
-    def delivered_order_ids(organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID):
+    def delivered_order_ids(organization_id=None):
+        from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
+
+        organization_id = organization_id or LEGACY_ORGANIZATION_ID
         """Orders with any delivered leg; this does not mean fully delivered."""
         return select(Delivery.order_id).where(
             Delivery.status == "DELIVERED", Delivery.organization_id == organization_id

@@ -4,8 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.operational_indicators.schemas import OperationalIndicatorsRead
 from app.modules.operational_indicators.service import OperationalIndicatorsService
 from app.modules.users.models import User
@@ -21,7 +20,7 @@ OperationalIndicatorsReader = Annotated[
 
 
 def get_operational_indicators_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
 ) -> OperationalIndicatorsService:
     return OperationalIndicatorsService(db)
 

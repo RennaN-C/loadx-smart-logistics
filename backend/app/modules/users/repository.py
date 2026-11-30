@@ -77,6 +77,25 @@ class UserRepository:
         return self.db.scalar(statement)
 
     def get_by_driver_id(self, driver_id: uuid.UUID) -> User | None:
+        from app.database.tenancy import SCOPE_KEY
+
+        organization_id = self.db.info.get(SCOPE_KEY)
+        if organization_id is not None:
+            from app.modules.organizations.models import OrganizationMembership
+            from app.modules.users.service import UserService
+
+            identity = self.db.scalar(
+                select(OrganizationMembership.user_id).where(
+                    OrganizationMembership.organization_id == organization_id,
+                    OrganizationMembership.driver_id == driver_id,
+                    OrganizationMembership.status != "REMOVED",
+                )
+            )
+            return (
+                UserService(self.db)._contextual_user(identity)
+                if identity is not None
+                else None
+            )
         statement = select(User).where(User.driver_id == driver_id)
         return self.db.scalar(statement)
 

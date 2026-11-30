@@ -12,7 +12,6 @@ from app.modules.drivers.service import (
     DriverDocumentAlreadyExistsError,
     DriverLicenseNumberAlreadyExistsError,
 )
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.service import ProductCodeAlreadyExistsError
 from app.modules.registration_imports.csv_content import (
     ParsedImport,
@@ -86,8 +85,6 @@ class ImportService:
 
     def _authorize(self, current_user: User) -> User:
         # Only the legacy operational context can use the import application.
-        if self.organization_id != LEGACY_ORGANIZATION_ID:
-            raise ImportForbiddenError
         actor = UserService(self.db).get_organization_actor_for_authorization(
             current_user.id, self.organization_id
         )

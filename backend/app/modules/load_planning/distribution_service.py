@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.integrity import get_integrity_constraint_name
+from app.database.tenancy import organization_id_for
 from app.modules.load_planning.distribution_models import (
     LoadDistribution,
     LoadDistributionOrder,
@@ -60,7 +61,6 @@ from app.modules.load_planning.service import (
     LoadPlanTruckNotFoundError,
 )
 from app.modules.orders.service import OrderService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.products.service import ProductService
 from app.modules.status_history.schemas import StatusHistoryCreate
 from app.modules.status_history.service import StatusHistoryService
@@ -80,11 +80,10 @@ class DistributionError(Exception):
 
 
 class LoadDistributionService:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.repository = LoadDistributionRepository(db, organization_id)
         self.planning = LoadPlanningService(db)
         self.orders = OrderService(db)
@@ -126,7 +125,6 @@ class LoadDistributionService:
         return orders, items, products, {v.identity: v for v in volumes}
 
     def preflight(self, data: DistributionNeedRequest) -> DistributionNeedRead:
-        self._ensure_legacy_context()
         if self.repository.has_active_orders(data.order_ids):
             raise DistributionError("DISTRIBUTION_ORDER_CLAIMED")
         _, _, _, volumes = self._sources(data.order_ids, lock=False)
@@ -196,7 +194,6 @@ class LoadDistributionService:
     def recover_optimization(
         self, key: uuid.UUID, *, changed_by: uuid.UUID
     ) -> DistributionRead:
-        self._ensure_legacy_context()
         repository = OptimizationRepository(self.db, self.organization_id)
         with repository.session_lock(changed_by, key) as acquired:
             if not acquired:
@@ -214,7 +211,6 @@ class LoadDistributionService:
         idempotency_key: uuid.UUID | None = None,
     ) -> DistributionRead:
         try:
-            self._ensure_legacy_context()
             if idempotency_key is None:
                 return self._optimize(data, changed_by=changed_by, request=None)
             repository = OptimizationRepository(self.db, self.organization_id)
@@ -239,12 +235,6 @@ class LoadDistributionService:
         except Exception:
             self.db.rollback()
             raise
-
-    def _ensure_legacy_context(self) -> None:
-        # Loading, travel and status history remain single-organization.
-        # Refuse a second operational organization until all groups are scoped.
-        if self.organization_id != LEGACY_ORGANIZATION_ID:
-            raise DistributionError("AUTH_FORBIDDEN", status=403)
 
     def _recover_result(
         self, request: OptimizationRequest, *, payload_hash: str | None = None
@@ -441,7 +431,6 @@ class LoadDistributionService:
         precomputed_parts: dict[uuid.UUID, LoadPlanResult] | None = None,
     ) -> DistributionRead:
         try:
-            self._ensure_legacy_context()
             trucks = self._lock_trucks([p.truck_id for p in data.parts])
             orders, items, products, volumes = self._sources(data.order_ids, lock=True)
             if self.repository.has_active_orders(data.order_ids):
@@ -621,7 +610,6 @@ class LoadDistributionService:
         )
 
     def _get(self, identifier, *, lock=False):
-        self._ensure_legacy_context()
         distribution = self.repository.get(identifier, for_update=lock)
         if distribution is None:
             raise DistributionError("DISTRIBUTION_NOT_FOUND", status=404)

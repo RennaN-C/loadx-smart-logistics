@@ -177,7 +177,9 @@ def test_resolve_session_revokes_inactive_user_sessions(db_session: Session) -> 
     assert as_utc(issued.auth_session.revoked_at) == clock.now
 
 
-def test_resolve_session_uses_current_database_role(db_session: Session) -> None:
+def test_membership_role_change_revokes_old_session_and_new_session_uses_current_role(
+    db_session: Session,
+) -> None:
     clock = Clock()
     user = create_user(db_session)
     service = make_service(db_session, clock)
@@ -187,7 +189,9 @@ def test_resolve_session_uses_current_database_role(db_session: Session) -> None
     OrganizationMembershipRepository(db_session).sync_legacy_membership(user)
     db_session.commit()
 
-    resolved = service.resolve_session(issued.token)
+    with pytest.raises(AuthSessionInvalidError):
+        service.resolve_session(issued.token)
+    resolved = service.resolve_session(service.create_session(user.id).token)
 
     assert resolved.user.role == "CHECKER"
     assert resolved.organization_context.role == "CHECKER"

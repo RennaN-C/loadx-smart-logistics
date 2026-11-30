@@ -8,8 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import get_current_session, require_any_permission
+from app.modules.auth.dependencies import (
+    get_current_session,
+    get_organization_db,
+    require_any_permission,
+)
 from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.deliveries.service import TripAccessForbiddenError, TripNotFoundError
 from app.modules.status_history.timeline_schemas import TimelinePage
@@ -20,7 +23,7 @@ router = APIRouter(tags=["status-history"])
 Reader = Annotated[
     User, Depends(require_any_permission("loadx.trips.read", "loadx.trips.own"))
 ]
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_organization_db)]
 
 
 @router.get(

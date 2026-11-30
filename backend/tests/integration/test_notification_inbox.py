@@ -288,13 +288,22 @@ def test_origin_is_real_and_reauthorization_hides_revoked_access(
         driver_user = db.scalar(
             select(User).where(User.driver_id == scenario.driver_id)
         )
+        driver_user_id = driver_user.id
         driver_user.driver_id = None
         OrganizationMembershipRepository(db).sync_legacy_membership(driver_user)
         db.commit()
-    assert inbox(client, scenario.driver_headers)["total"] == 0
+    assert client.get(BASE, headers=scenario.driver_headers).status_code == 401
     assert (
         client.get(
             f"{BASE}/{item['id']}/source", headers=scenario.driver_headers
+        ).status_code
+        == 401
+    )
+    fresh_driver_headers = issue_session_headers(session_factory, driver_user_id)
+    assert inbox(client, fresh_driver_headers)["total"] == 0
+    assert (
+        client.get(
+            f"{BASE}/{item['id']}/source", headers=fresh_driver_headers
         ).status_code
         == 404
     )

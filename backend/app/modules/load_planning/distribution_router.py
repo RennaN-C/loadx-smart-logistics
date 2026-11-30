@@ -6,8 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import get_current_session
+from app.modules.auth.dependencies import get_current_session, get_organization_db
 from app.modules.auth.sessions import ResolvedAuthSession
 from app.modules.load_planning.assistant_diagnostics import issue_capacity_diagnostic
 from app.modules.load_planning.distribution_schemas import (
@@ -37,7 +36,6 @@ from app.modules.load_planning.service import (
     LoadPlanTruckNotFoundError,
     LoadPlanVolumeLimitExceededError,
 )
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.trucks.service import TruckOperationConflictError
 
 router = APIRouter(
@@ -59,7 +57,7 @@ ERRORS = (
 
 
 def get_distribution_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
 ) -> LoadDistributionService:
     return LoadDistributionService(db, session.auth_session.active_organization_id)
@@ -115,10 +113,11 @@ def optimize(
         if (
             isinstance(error, DistributionError)
             and error.code == "DISTRIBUTION_CAPACITY_INSUFFICIENT"
-            and session.auth_session.active_organization_id == LEGACY_ORGANIZATION_ID
         ):
             token = issue_capacity_diagnostic(
-                user.id, error.details, organization_id=LEGACY_ORGANIZATION_ID
+                user.id,
+                error.details,
+                organization_id=session.auth_session.active_organization_id,
             )
             if token:
                 # Additive metadata; packing result, rollback and idempotency are unchanged.

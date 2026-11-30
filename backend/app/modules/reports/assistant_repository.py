@@ -5,12 +5,12 @@ import unicodedata
 from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.customers.models import Customer
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.load_planning.distribution_models import LoadDistribution
 from app.modules.load_planning.models import LoadPlan
 from app.modules.orders.models import Order
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 class AssistantMetricsRepository:
@@ -81,7 +81,7 @@ class AssistantMetricsRepository:
             .join(Trip, Trip.id == Delivery.trip_id)
             .where(
                 Delivery.status == "DELIVERED",
-                Trip.organization_id == LEGACY_ORGANIZATION_ID,
+                Trip.organization_id == organization_id_for(self.db),
             )
             .group_by(Delivery.order_id)
             .subquery()
@@ -101,7 +101,7 @@ class AssistantMetricsRepository:
             .join(Trip, Trip.id == Delivery.trip_id)
             .where(
                 Trip.started_at >= start,
-                Trip.organization_id == LEGACY_ORGANIZATION_ID,
+                Trip.organization_id == organization_id_for(self.db),
                 Trip.started_at < end,
                 Delivery.status != "CANCELED",
             )
@@ -111,7 +111,7 @@ class AssistantMetricsRepository:
             .join(Order, Order.id == Delivery.order_id)
             .join(Trip, Trip.id == Delivery.trip_id)
             .where(
-                Trip.organization_id == LEGACY_ORGANIZATION_ID,
+                Trip.organization_id == organization_id_for(self.db),
                 Delivery.delivered_at >= start,
                 Delivery.delivered_at < end,
                 Delivery.status == "DELIVERED",
@@ -147,7 +147,7 @@ class AssistantMetricsRepository:
         trips = select(Trip.id).where(
             Trip.started_at >= start,
             Trip.started_at < end,
-            Trip.organization_id == LEGACY_ORGANIZATION_ID,
+            Trip.organization_id == organization_id_for(self.db),
         )
         plan_ids = select(Trip.load_plan_id).where(Trip.id.in_(trips)).distinct()
         plans = self.db.execute(
@@ -160,7 +160,7 @@ class AssistantMetricsRepository:
             ).where(LoadPlan.id.in_(plan_ids))
         ).one()
         finished = select(func.count(Trip.id)).where(
-            Trip.organization_id == LEGACY_ORGANIZATION_ID,
+            Trip.organization_id == organization_id_for(self.db),
             Trip.finished_at >= start,
             Trip.finished_at < end,
         )
@@ -191,7 +191,8 @@ class AssistantMetricsRepository:
             "currently_canceled_distributions_created_in_period": int(
                 self.db.scalar(
                     select(func.count(LoadDistribution.id)).where(
-                        LoadDistribution.organization_id == LEGACY_ORGANIZATION_ID,
+                        LoadDistribution.organization_id
+                        == organization_id_for(self.db),
                         LoadDistribution.status == "CANCELED",
                         LoadDistribution.created_at >= start,
                         LoadDistribution.created_at < end,
@@ -205,7 +206,7 @@ class AssistantMetricsRepository:
         return self.db.execute(
             select(LoadDistribution.id, LoadDistribution.created_at)
             .where(
-                LoadDistribution.organization_id == LEGACY_ORGANIZATION_ID,
+                LoadDistribution.organization_id == organization_id_for(self.db),
                 LoadDistribution.status == "CANCELED",
                 LoadDistribution.created_at >= start,
                 LoadDistribution.created_at < end,

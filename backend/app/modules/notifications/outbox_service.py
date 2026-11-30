@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
 from app.core.pagination import PaginationParams, to_page_response
+from app.database.tenancy import bind_organization
 from app.integrations.outbox import (
     DeliveryEnvelope,
     OutboxTransport,
@@ -67,6 +68,7 @@ class OutboxService:
         event = self.repository.next_due()
         if event is None:
             return None
+        bind_organization(self.db, event.organization_id)
         now = self.repository.now()
         if event.status == "PROCESSING":
             self._finish(event, "UNCERTAIN", "LEASE_EXPIRED", now)
@@ -123,6 +125,7 @@ class OutboxService:
         cap_seconds: int,
     ) -> bool:
         event = self._get(claim.event_id, lock=True)
+        bind_organization(self.db, event.organization_id)
         now = self.repository.now()
         if event.status != "PROCESSING" or event.generation != claim.generation:
             return False

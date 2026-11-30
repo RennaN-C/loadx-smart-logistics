@@ -6,8 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ApiError
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
-from app.modules.auth.dependencies import get_current_user
+from app.modules.auth.dependencies import get_current_user, get_organization_db
 from app.modules.deliveries.service import TripAccessForbiddenError
 from app.modules.global_search.schemas import SearchResponse
 from app.modules.global_search.service import GlobalSearchService
@@ -26,7 +25,9 @@ SearchTerm = Annotated[
 ]
 
 
-def get_search_service(db: Annotated[Session, Depends(get_db)]) -> GlobalSearchService:
+def get_search_service(
+    db: Annotated[Session, Depends(get_organization_db)],
+) -> GlobalSearchService:
     return GlobalSearchService(db)
 
 

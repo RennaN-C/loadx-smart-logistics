@@ -2,6 +2,7 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.deliveries.service import (
     TripAccessForbiddenError,
@@ -13,7 +14,6 @@ from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
 from app.modules.occurrences.repository import OccurrenceRepository
 from app.modules.occurrences.schemas import OccurrenceCreate
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
 
 
@@ -42,9 +42,10 @@ class OccurrenceService:
         self,
         db: Session,
         *,
-        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
+        organization_id: uuid.UUID | None = None,
         notification_service: OperationalNotificationService | None = None,
     ) -> None:
+        organization_id = organization_id_for(db, organization_id)
         self.db = db
         self.repository = OccurrenceRepository(db, organization_id)
         self.trip_service = TripService(db, organization_id=organization_id)

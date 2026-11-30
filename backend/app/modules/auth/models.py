@@ -86,6 +86,16 @@ class AuthSession(Base):
         nullable=False,
         index=True,
     )
+    authorization_organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, nullable=True
+    )
+    authorization_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    authorization_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, nullable=True
+    )
+    authorization_driver_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, nullable=True
+    )
     active_organization_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, nullable=False, index=True
     )

@@ -3,16 +3,15 @@ import uuid
 from sqlalchemy import Select, asc, delete, desc, func, select, text
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import organization_id_for
 from app.modules.access_profiles.models import AccessProfile, ProfilePermission
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 class ProfileRepository:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ):
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None):
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def serialize_mutations(self) -> None:
         self.db.execute(text("SELECT pg_advisory_xact_lock(112159)"))

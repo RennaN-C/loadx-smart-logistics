@@ -4,9 +4,8 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.responses import openapi_error_responses
-from app.database.session import get_db
 from app.integrations.whatsapp import WhatsAppProvider, get_whatsapp_provider
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.messages.schemas import (
     MessageInterpretRequest,
     MessageInterpretResponse,
@@ -21,7 +20,7 @@ MessageSimulatorUser = Annotated[
 
 
 def get_message_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     provider: Annotated[WhatsAppProvider, Depends(get_whatsapp_provider)],
 ) -> ControlledMessageService:
     return ControlledMessageService(db, provider)

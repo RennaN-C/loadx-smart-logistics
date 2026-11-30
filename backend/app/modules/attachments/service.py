@@ -7,6 +7,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.integrations.evidence_storage import EvidenceStorage, EvidenceStorageError
 from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.attachments.models import RESOURCE_COLUMNS, OperationalAttachment
@@ -20,7 +21,6 @@ from app.modules.deliveries.evidence_content import validate_evidence_content
 from app.modules.deliveries.service import TripService
 from app.modules.occurrences.service import OccurrenceService
 from app.modules.orders.service import OrderService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.schemas import AuditEventCreate
 from app.modules.status_history.service import AuditService
 from app.modules.users.models import User
@@ -51,10 +51,11 @@ class AttachmentService:
         db: Session,
         storage: EvidenceStorage | None = None,
         *,
-        organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID,
+        organization_id: uuid.UUID | None = None,
     ) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.storage = storage
         self.repository = AttachmentRepository(db, organization_id)
 
@@ -66,8 +67,6 @@ class AttachmentService:
         *,
         operate: bool = False,
     ) -> User:
-        if self.organization_id != LEGACY_ORGANIZATION_ID:
-            raise AttachmentForbiddenError
         actor = UserService(self.db).get_user_for_authorization(current_user.id)
         if not actor.active:
             raise AttachmentForbiddenError

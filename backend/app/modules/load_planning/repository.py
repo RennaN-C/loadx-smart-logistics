@@ -8,6 +8,7 @@ from sqlalchemy import and_, asc, case, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.pagination import PageResult, PaginationParams
+from app.database.tenancy import organization_id_for
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.load_planning.distribution_models import (
     LoadDistribution,
@@ -16,7 +17,6 @@ from app.modules.load_planning.distribution_models import (
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.orders.reference_service import OrderReferenceService
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,11 +41,10 @@ class LoadPlanSummary:
 
 
 class LoadPlanRepository:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
 
     def list(
         self,
@@ -215,7 +214,7 @@ class LoadPlanRepository:
         return summary
 
     def _operation_projection(self):
-        orders = OrderReferenceService.planning_status_projection()
+        orders = OrderReferenceService.planning_status_projection(self.organization_id)
         counts = (
             select(
                 LoadPlanOrder.load_plan_id,
@@ -239,7 +238,7 @@ class LoadPlanRepository:
             .group_by(LoadPlanOrder.load_plan_id)
             .subquery()
         )
-        trip = DeliveryReferenceService.plan_operation_projection()
+        trip = DeliveryReferenceService.plan_operation_projection(self.organization_id)
         loading = LoadingReferenceService.plan_operation_projection(
             self.organization_id
         )

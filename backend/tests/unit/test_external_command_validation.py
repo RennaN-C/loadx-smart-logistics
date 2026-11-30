@@ -56,13 +56,18 @@ def validation_service(*, organization_id=LEGACY_ORGANIZATION_ID, **kwargs):
     return service, factory, resolver
 
 
-def test_signed_command_from_another_organization_stops_before_actor_or_database():
+def test_nonlegacy_integration_still_rejects_an_unbound_actor_before_database():
     service, factory, resolver = validation_service(organization_id=uuid.uuid4())
+    from app.modules.external_commands.errors import ExternalCommandErrorCode
+
+    resolver.resolve.side_effect = ExternalCommandError(
+        ExternalCommandErrorCode.FORBIDDEN
+    )
     body = command_body()
     with pytest.raises(ExternalCommandError, match="^EXTERNAL_COMMAND_FORBIDDEN$"):
         service.process(body, sign(body))
     factory.assert_not_called()
-    resolver.resolve.assert_not_called()
+    resolver.resolve.assert_called_once()
 
 
 @pytest.mark.parametrize(

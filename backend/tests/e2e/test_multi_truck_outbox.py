@@ -327,6 +327,7 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
             "20261129_0057_scope_notification_preferences",
             "20261129_0058_scope_ingress",
             "20261129_0059_scope_audit_events",
+            "20261130_0060_organization_institution_audit",
         )
         with Operations.context(MigrationContext.configure(db.connection())):
             for revision in reversed(newer_revisions):
@@ -376,7 +377,7 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
     with session_factory() as db:
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261129_0059"
+            == "20261130_0060"
         )
         assert (
             db.scalar(text("SELECT to_regclass('public.outbox_events')"))

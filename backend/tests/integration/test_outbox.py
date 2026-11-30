@@ -4,10 +4,8 @@ from tests.integration.auth_helpers import delete_fixture_organization_context
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import timedelta
 from threading import Barrier
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -18,7 +16,6 @@ from sqlalchemy.orm import sessionmaker
 from app.core.exceptions import ApiError
 from app.integrations.outbox import PermanentDeliveryError, TransientDeliveryError
 from app.modules.auth.models import AuthSession
-from app.modules.auth.sessions import AuthSessionService
 from app.modules.notifications.models import (
     NotificationRecipient,
     OperationalNotification,
@@ -398,21 +395,23 @@ def test_api_paging_source_sanitization_csrf_and_idempotency(client, queued):
 
 
 @pytest.mark.parametrize("has_organization", [False, True])
-def test_outbox_admin_api_requires_legacy_context(
-    client, queued, monkeypatch, has_organization
+def test_outbox_admin_api_rejects_missing_or_mismatched_session_owner(
+    client, queued, has_organization
 ):
     s, identifier, _ = queued
     headers = issue_session_headers(s.factory, s.actors["admin"])
-    resolve_session = AuthSessionService.resolve_session
-    active_id = uuid.uuid4() if has_organization else None
-
-    def resolve_with_context(service, token):
-        resolved = resolve_session(service, token)
-        return replace(
-            resolved, auth_session=SimpleNamespace(active_organization_id=active_id)
+    with s.factory() as db:
+        session = db.scalar(
+            select(AuthSession)
+            .where(AuthSession.user_id == s.actors["admin"])
+            .order_by(AuthSession.created_at.desc())
+            .limit(1)
         )
-
-    monkeypatch.setattr(AuthSessionService, "resolve_session", resolve_with_context)
+        session_id = session.id
+        session.authorization_organization_id = (
+            uuid.uuid4() if has_organization else None
+        )
+        db.commit()
     for suffix in (
         "",
         "/summary",
@@ -421,15 +420,17 @@ def test_outbox_admin_api_requires_legacy_context(
         f"/{identifier}/source",
     ):
         response = client.get(BASE + suffix, headers=headers)
-        assert response.status_code == 403, response.text
-        assert response.json()["code"] == "AUTH_FORBIDDEN"
+        assert response.status_code == 401, response.text
+        assert response.json()["code"] == "AUTH_INVALID_TOKEN"
     result = client.post(
         f"{BASE}/{identifier}/retry",
         headers=headers,
         json={"command_id": str(uuid.uuid4())},
     )
-    assert result.status_code == 403, result.text
-    assert result.json()["code"] == "AUTH_FORBIDDEN"
+    assert result.status_code == 401, result.text
+    assert result.json()["code"] == "AUTH_INVALID_TOKEN"
+    with s.factory() as db:
+        assert db.get(AuthSession, session_id).revoked_at is not None
 
 
 def test_simultaneous_manual_commands_only_one_reset_and_audit(queued, monkeypatch):

@@ -8,10 +8,9 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.pagination import PageResponse, Pagination, to_page_response
 from app.core.responses import error_response, openapi_error_responses
-from app.database.session import get_db
 from app.integrations.ai import AIProvider, get_ai_provider
 from app.modules.access_profiles.catalog import Permission, has_permission
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.dependencies import get_organization_db, require_permission
 from app.modules.load_planning.explanation_service import (
     LoadPlanExplanationForbiddenError,
     LoadPlanExplanationInvalidPlanError,
@@ -62,13 +61,13 @@ LoadPlanApprover = Annotated[
 
 
 def get_load_planning_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
 ) -> LoadPlanningService:
     return LoadPlanningService(db)
 
 
 def get_load_plan_explanation_service(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_organization_db)],
     provider: Annotated[AIProvider, Depends(get_ai_provider)],
 ) -> LoadPlanExplanationService:
     return LoadPlanExplanationService(

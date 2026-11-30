@@ -1,3 +1,5 @@
+from app.database.tenancy import organization_id_for
+
 """Timeline directly projected from original history and occurrences."""
 
 import uuid
@@ -11,7 +13,6 @@ from app.modules.deliveries.exception_models import DeliveryException
 from app.modules.deliveries.interruption_service import TripInterruptionEvent
 from app.modules.deliveries.service import TripService
 from app.modules.occurrences.models import Occurrence
-from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import StatusHistory
 from app.modules.status_history.timeline_schemas import (
     TimelineEventRead,
@@ -24,11 +25,10 @@ MAX_EVENTS_PER_TRIP = 3000
 
 
 class OperationalTimelineService:
-    def __init__(
-        self, db: Session, organization_id: uuid.UUID = LEGACY_ORGANIZATION_ID
-    ) -> None:
+    def __init__(self, db: Session, organization_id: uuid.UUID | None = None) -> None:
         self.db = db
-        self.organization_id = organization_id
+        self.organization_id = organization_id_for(db, organization_id)
+        organization_id = self.organization_id
         self.trips = TripService(db, organization_id=organization_id)
 
     def list_trip(
