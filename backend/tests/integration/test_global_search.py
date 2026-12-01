@@ -62,6 +62,7 @@ def test_categories_limits_order_and_safe_summary(
         "customer",
         "truck",
         "driver",
+        "product",
     }
     for category in {row["category"] for row in results}:
         rows = [row for row in results if row["category"] == category]
@@ -108,7 +109,7 @@ def test_checker_does_not_query_or_disclose_restricted_categories(
     headers = headers_for(session_factory, "CHECKER")
     assert search(client, headers, "ALVO SÃO LUÍS").json()["results"]
     results = search(client, headers, "ALVO SÃO LUÍS").json()["results"]
-    assert {row["category"] for row in results} == {"truck"}
+    assert {row["category"] for row in results} == {"truck", "product"}
     assert "Cliente" not in str(results)
     results = search(client, headers, collection[22]).json()["results"]
     assert [row["category"] for row in results] == ["order"]
@@ -197,7 +198,7 @@ def test_bounded_queries_do_not_grow_per_result(session_factory, collection):
                 )
                 counts.append(len(statements))
             assert counts[0] == counts[1]
-            assert counts[0] <= 12
+            assert counts[0] <= 14
         finally:
             event.remove(connection, "before_cursor_execute", capture)
 
@@ -209,3 +210,18 @@ def test_openapi_search_contract():
     assert parameters["search"]["schema"]["minLength"] == 2
     assert parameters["search"]["schema"]["maxLength"] == 120
     assert parameters["limit_per_category"]["schema"]["maximum"] == 10
+
+
+@pytest.mark.parametrize("role", ["ADMIN", "LOGISTICS_MANAGER", "CHECKER"])
+def test_active_product_search_by_code_and_name(client, session_factory, collection, role):
+    headers = headers_for(session_factory, role)
+    for term in ("code-23", "São Luís"):
+        rows = [
+            row
+            for row in search(client, headers, term).json()["results"]
+            if row["category"] == "product"
+        ]
+        assert any(row["id"] == collection[23] for row in rows)
+        assert all(row["id"] != collection[24] for row in rows)
+        assert rows[0]["href"].startswith("/products?search=")
+    assert search(client, headers, "code-24").json() == {"results": []}
