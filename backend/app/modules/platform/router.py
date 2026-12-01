@@ -223,7 +223,7 @@ def accept(data: InvitationAccept, request: Request, service: Service) -> dict:
 def public_status(service: Service) -> dict:
     values = service.repo.settings()
     return {
-        "registration_open": values.get("registration_open") == "true",
+        "registration_open": False,
         "support_contact": values.get("support_contact", ""),
     }
 
@@ -233,8 +233,12 @@ def public_status(service: Service) -> dict:
     status_code=202,
     responses=openapi_error_responses(409, 422, 429, 503),
 )
-def register(data: RegistrationWrite, request: Request, service: Service) -> dict:
-    return service.submit_registration(data, source_ip(request))
+def register(data: RegistrationWrite, service: Service) -> dict:
+    raise ApiError(
+        409,
+        "REGISTRATION_CLOSED",
+        "O cadastro de empresas é feito pela administração do LoadX.",
+    )
 
 
 @router.post(
@@ -372,10 +376,12 @@ def company_invitations(db: TenantDb, admin: TenantAdmin) -> list[dict]:
     status_code=201,
     responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
 )
-def company_invite(
-    data: InvitationWrite, db: TenantDb, admin: TenantAdmin, service: Service
-) -> dict:
-    return service.invite(admin.organization_id, data, admin.id)
+def company_invite(data: InvitationWrite, db: TenantDb, admin: TenantAdmin) -> dict:
+    raise ApiError(
+        403,
+        "INVITATION_PLATFORM_ONLY",
+        "A emissão de convites é feita pela administração do LoadX.",
+    )
 
 
 @invitation_router.post(

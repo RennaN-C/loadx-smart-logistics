@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { BrowserRouter, MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../types/api";
 import { platformApi } from "./api";
 import { PlatformPage } from "./PlatformPage";
 import { PlatformOnboardingPage } from "./PlatformOnboardingPage";
@@ -13,13 +14,13 @@ beforeEach(() => { vi.resetAllMocks(); window.history.replaceState({}, "", "/pla
 
 describe("painel global funcional", () => {
   it("pede senha e MFA sem herdar uma sessão ADMIN", async () => {
-    vi.mocked(platformApi.get).mockRejectedValue(new Error("Sessão global ausente"));
+    vi.mocked(platformApi.get).mockRejectedValue(new ApiError("PLATFORM_AUTH_REQUIRED", "Sessão global ausente", [], 401));
     vi.mocked(platformApi.post).mockRejectedValue(new Error("Acesso exclusivo do proprietário"));
     show();
-    fireEvent.change(await screen.findByLabelText("Email da identidade existente"), { target: { value: "comum@example.test" } });
+    fireEvent.change(await screen.findByLabelText("E-mail"), { target: { value: "comum@example.test" } });
     fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "Senha privada!2026" } });
-    fireEvent.change(screen.getByLabelText("Código MFA ou de recuperação"), { target: { value: "123456" } });
-    fireEvent.click(screen.getByRole("button", { name: "Entrar no painel global" }));
+    fireEvent.change(screen.getByLabelText("Código de verificação ou recuperação"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar no painel" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Acesso exclusivo");
     expect(platformApi.post).toHaveBeenCalledWith("/session", { email: "comum@example.test", password: "Senha privada!2026", code: "123456" });
     expect(screen.queryByRole("heading", { name: "Painel da plataforma" })).not.toBeInTheDocument();
@@ -34,14 +35,15 @@ describe("painel global funcional", () => {
     vi.mocked(platformApi.post).mockResolvedValue(org);
     show();
     await screen.findByRole("heading", { name: "Painel da plataforma" });
-    expect(await screen.findByText("ACTIVE")).toBeInTheDocument();
+    expect(await screen.findByText("Ativo", { selector: "dt" })).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Empresas e acessos" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar empresa" }));
     fireEvent.change(await screen.findByLabelText("Razão social"), { target: { value: "Empresa Aurora" } });
     fireEvent.change(screen.getByLabelText("Nome de exibição"), { target: { value: "Aurora" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
     await waitFor(() => expect(platformApi.post).toHaveBeenCalledWith("/organizations", expect.objectContaining({ legal_name: "Empresa Aurora", display_name: "Aurora" })));
-    expect(await screen.findByText("Operação concluída e registrada.")).toBeInTheDocument();
+    expect(await screen.findByText("Alteração registrada.")).toBeInTheDocument();
   });
 
   it("emite um convite seguro e bloqueia ações sem justificativa", async () => {
@@ -49,43 +51,50 @@ describe("painel global funcional", () => {
     vi.mocked(platformApi.post).mockResolvedValue({ token: "random-test-token-only", expires_at: "2027-01-01" });
     show(); await screen.findByRole("heading", { name: "Painel da plataforma" });
     fireEvent.click(screen.getByRole("button", { name: "Empresas e acessos" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Suspender" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Acessos e convites" }));
+    fireEvent.change(await screen.findByLabelText("E-mail do destinatário"), { target: { value: "admin@example.test" } });
+    fireEvent.change(screen.getByLabelText("Justificativa para convites e alterações"), { target: { value: "curta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Emitir convite" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("justificativa");
     expect(platformApi.post).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Justificativa não secreta para ações administrativas"), { target: { value: "Convite autorizado para testes" } });
-    fireEvent.click(screen.getByRole("button", { name: "Administradores e vínculos" }));
-    fireEvent.change(await screen.findByLabelText("Email do destinatário"), { target: { value: "admin@example.test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Emitir convite seguro" }));
-    expect((await screen.findByLabelText("Link de uso único") as HTMLInputElement).value).toContain("/platform/onboarding#invite=");
+    fireEvent.change(screen.getByLabelText("Justificativa para convites e alterações"), { target: { value: "Convite autorizado para testes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Emitir convite" }));
+    expect((await screen.findByLabelText("Link de uso único") as HTMLInputElement).value).toContain("/platform/convite#invite=");
     expect(platformApi.post).toHaveBeenCalledWith("/organizations/company-a/invitations", expect.objectContaining({ email: "admin@example.test", role: "ADMIN" }));
     fireEvent.click(screen.getByRole("button", { name: "Ocultar link" }));
     expect(screen.queryByLabelText("Link de uso único")).not.toBeInTheDocument();
   });
 
   it("consome o convite recebido no fragmento sem persistir token no endereço", async () => {
-    window.history.replaceState({}, "", "/platform/onboarding#invite=fixture-secret-invitation");
+    window.history.replaceState({}, "", "/platform/convite#invite=fixture-secret-invitation");
     vi.mocked(platformApi.post).mockResolvedValue({ message: "Vínculo aceito" });
-    show(<PlatformOnboardingPage />);
+    render(<BrowserRouter><PlatformOnboardingPage /></BrowserRouter>);
+    fireEvent.change(await screen.findByLabelText("Nome completo"), { target: { value: "Pessoa fictícia" } });
     expect(window.location.hash).toBe("");
-    fireEvent.change(screen.getByLabelText("Nome para uma nova conta"), { target: { value: "Pessoa fictícia" } });
     fireEvent.change(screen.getByLabelText("Senha atual ou nova"), { target: { value: "Frase privada de testes!2026" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "Aceitar convite" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Aceitar convite" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Vínculo aceito");
     expect(platformApi.post).toHaveBeenCalledWith("/public/invitations/accept", expect.objectContaining({ token: "fixture-secret-invitation", name: "Pessoa fictícia" }));
-    expect(screen.getByLabelText("Token recebido por canal privado")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Aceitar convite" })).not.toBeInTheDocument();
   });
 });
 
-it("a solicitação pública usa disponibilidade real e contato configurado", async () => {
-  vi.mocked(platformApi.get).mockResolvedValue({ registration_open: true, support_contact: "suporte@example.test" });
-  vi.mocked(platformApi.post).mockResolvedValue({ message: "Solicitação recebida para análise" });
+it("sem link privado não oferece cadastro nem aceite", () => {
   show(<PlatformOnboardingPage />);
-  expect(await screen.findByText(/Solicitações abertas para análise\./)).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Contato de suporte da plataforma" })).toHaveAttribute("href", "mailto:suporte@example.test");
-  fireEvent.change(screen.getByLabelText("Razão social"), { target: { value: "Empresa solicitante Ltda" } });
-  fireEvent.change(screen.getByLabelText("Nome da empresa"), { target: { value: "Empresa solicitante" } });
-  fireEvent.change(screen.getByLabelText("Email de contato"), { target: { value: "cadastro@example.test" } });
-  fireEvent.click(screen.getByRole("button", { name: "Enviar solicitação" }));
-  expect(await screen.findByRole("status")).toHaveTextContent("Solicitação recebida");
-  expect(platformApi.post).toHaveBeenCalledWith("/public/registrations", { legal_name: "Empresa solicitante Ltda", display_name: "Empresa solicitante", email: "cadastro@example.test" });
+  expect(screen.getByText(/Abra o link privado/)).toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(platformApi.get).not.toHaveBeenCalled();
+});
+
+it("recupera o formulário após timeout da autenticação", async () => {
+  vi.mocked(platformApi.get).mockRejectedValue(new ApiError("PLATFORM_AUTH_REQUIRED", "Sessão ausente", [], 401));
+  vi.mocked(platformApi.post).mockRejectedValue(new ApiError("PLATFORM_TIMEOUT", "O servidor demorou para responder."));
+  show();
+  const button = await screen.findByRole("button", { name: "Entrar no painel" });
+  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "owner@example.test" } });
+  fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "Senha privada!2026" } });
+  fireEvent.change(screen.getByLabelText("Código de verificação ou recuperação"), { target: { value: "123456" } });
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("demorou para responder");
+  expect(button).toBeEnabled();
 });

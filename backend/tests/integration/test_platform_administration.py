@@ -20,7 +20,11 @@ from app.modules.organizations.models import Organization, OrganizationMembershi
 from app.modules.organizations.platform_owner_service import (
     PlatformOwnerBootstrapService,
 )
-from app.modules.platform.models import PlatformAuditEvent, PlatformSession
+from app.modules.platform.models import (
+    PlatformAuditEvent,
+    PlatformSession,
+    RegistrationRequest,
+)
 from app.modules.users.models import User
 from tests.integration.auth_helpers import issue_session_headers
 
@@ -548,8 +552,24 @@ def test_requests_verified_contact_invitation_revocation_and_append_only_global_
                 "email": "contato@example.test",
             },
         ),
-        202,
+        409,
     )
+    assert (
+        assert_status(client.get(BASE + "/public/status"), 200)["registration_open"]
+        is False
+    )
+    assert (
+        assert_status(client.get(BASE + "/registrations", headers=owner[1]), 200) == []
+    )
+    with session_factory() as db:
+        db.add(
+            RegistrationRequest(
+                legal_name="Solicitante fictícia",
+                display_name="Empresa solicitante",
+                email="contato@example.test",
+            )
+        )
+        db.commit()
     row = assert_status(client.get(BASE + "/registrations", headers=owner[1]), 200)[0]
     assert row["status"] == "UNVERIFIED" and "verification_hash" not in row
     assert (
@@ -849,7 +869,7 @@ def test_platform_login_rejects_invalid_credentials_without_issuing_a_session(
         assert len(db.scalars(select(PlatformSession.id)).all()) == before
 
 
-def test_company_admin_invitations_are_scoped_and_never_promote_global_authority(
+def test_company_admin_cannot_issue_and_can_only_manage_own_invitations(
     client, session_factory, owner, monkeypatch
 ):
     monkeypatch.setattr(settings, "platform_test_mode", True)
@@ -881,9 +901,18 @@ def test_company_admin_invitations_are_scoped_and_never_promote_global_authority
         "role": "CHECKER",
         "reason": REASON,
     }
-    issued = assert_status(
+    blocked = assert_status(
         client.post(
             "/api/v1/organization-invitations", headers=headers_a, json=request
+        ),
+        403,
+    )
+    assert blocked["code"] == "INVITATION_PLATFORM_ONLY"
+    issued = assert_status(
+        client.post(
+            BASE + f"/organizations/{a['id']}/invitations",
+            headers=owner[1],
+            json=request,
         ),
         201,
     )

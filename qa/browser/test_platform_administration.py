@@ -147,34 +147,40 @@ def test_chromium_global_administration_and_company_boundary(
                     ),
                 )
             platform.goto(URL + "/platform")
-            platform.get_by_label("Email da identidade existente").fill(owner_email)
+            platform.get_by_label("E-mail").fill(owner_email)
             platform.get_by_label("Senha", exact=True).fill(owner_password)
-            platform.get_by_label("Código MFA ou de recuperação").fill(
+            platform.get_by_label("Código de verificação ou recuperação").fill(
                 totp_code(owner_secret, int(time.time()) // 30)
             )
-            platform.get_by_role("button", name="Entrar no painel global").click()
+            platform.get_by_role("button", name="Entrar no painel").click()
             platform.get_by_role("heading", name="Painel da plataforma").wait_for()
             assert global_context.request.get(URL + "/api/v1/customers").status == 401
             platform.get_by_role(
                 "button", name="Empresas e acessos", exact=True
             ).click()
-            platform.get_by_label(
-                "Justificativa não secreta para ações administrativas"
-            ).fill("Cadastro fictício autorizado para homologação")
-            ids = []
+            reason = "Cadastro fictício autorizado para homologação"
+
+            def confirm_action():
+                dialog = platform.get_by_role("dialog")
+                dialog.get_by_label("Justificativa", exact=True).fill(reason)
+                dialog.get_by_role("button", name="Confirmar", exact=True).click()
+                expect(dialog).to_have_count(0)
             for name in ("Navegador Aurora", "Navegador Boreal"):
+                platform.get_by_role("button", name="Cadastrar empresa").click()
                 platform.get_by_label("Razão social", exact=True).fill(name + " Testes")
                 platform.get_by_label("Nome de exibição", exact=True).fill(name)
                 platform.get_by_role(
                     "button", name="Salvar empresa", exact=True
                 ).click()
-                article = platform.locator("article.platform-card").filter(
-                    has=platform.get_by_role("heading", name=name, exact=True)
+                row = platform.get_by_role("row").filter(
+                    has=platform.get_by_text(name, exact=True)
                 )
-                expect(article).to_be_visible()
-                ids.append(article.locator(".platform-id").inner_text())
-                article.get_by_role("button", name="Administradores e vínculos").click()
-                platform.get_by_label("Email do destinatário").fill(admin_email)
+                expect(row).to_be_visible()
+                row.get_by_role("button", name="Acessos e convites").click()
+                platform.get_by_label("E-mail do destinatário").fill(admin_email)
+                platform.get_by_label(
+                    "Justificativa para convites e alterações"
+                ).fill(reason)
                 with platform.expect_response(
                     lambda response: (
                         response.request.method == "POST"
@@ -185,13 +191,13 @@ def test_chromium_global_administration_and_company_boundary(
                         is not None
                     )
                 ) as issued:
-                    platform.get_by_role("button", name="Emitir convite seguro").click()
+                    platform.get_by_role("button", name="Emitir convite").click()
                 assert issued.value.status == 201
                 invitation_link = platform.get_by_label(
                     "Link de uso único"
                 ).input_value()
                 tenant.goto(invitation_link)
-                tenant.get_by_label("Nome para uma nova conta").fill(
+                tenant.get_by_label("Nome completo").fill(
                     "Administrador de homologação"
                 )
                 tenant.get_by_label("Senha atual ou nova").fill(admin_password)
@@ -199,12 +205,11 @@ def test_chromium_global_administration_and_company_boundary(
                     "button", name="Aceitar convite", exact=True
                 ).click()
                 expect(tenant.get_by_role("status")).to_contain_text("Vínculo aceito")
-                assert tenant.url == URL + "/platform/onboarding"
-                article.get_by_role(
-                    "button", name="Aprovar / renovar 7 dias de testes"
-                ).click()
-                expect(article).to_contain_text("ACTIVE")
+                assert tenant.url == URL + "/platform/convite"
                 platform.get_by_role("button", name="Ocultar link").click()
+                row.get_by_role("button", name="Ativar testes", exact=True).click()
+                confirm_action()
+                expect(row.locator(".platform-status")).to_have_text("Ativo")
 
             tenant.goto(URL + "/login")
             tenant.locator("#email").fill(admin_email)
@@ -281,16 +286,18 @@ def test_chromium_global_administration_and_company_boundary(
             expect(
                 tenant.get_by_role("link", name="Autorizações de suporte", exact=True)
             ).to_be_visible()
-            boreal = platform.locator("article.platform-card").filter(
-                has=platform.get_by_role("heading", name="Navegador Boreal", exact=True)
+            boreal = platform.get_by_role("row").filter(
+                has=platform.get_by_text("Navegador Boreal", exact=True)
             )
             boreal.get_by_role("button", name="Suspender", exact=True).click()
-            expect(boreal).to_contain_text("SUSPENDED")
+            confirm_action()
+            expect(boreal.locator(".platform-status")).to_have_text("Suspenso")
             assert tenant_context.request.get(URL + "/api/v1/auth/me").status == 401
             tenant.reload()
             tenant.get_by_role("button", name="Entrar", exact=True).wait_for()
-            boreal.get_by_role("button", name="Reativar por 7 dias de testes").click()
-            expect(boreal).to_contain_text("ACTIVE")
+            boreal.get_by_role("button", name="Ativar testes", exact=True).click()
+            confirm_action()
+            expect(boreal.locator(".platform-status")).to_have_text("Ativo")
             assert tenant_context.request.get(URL + "/api/v1/auth/me").status == 401
             platform.screenshot(
                 path=str(tmp_path / "platform-organizations.png"), full_page=True

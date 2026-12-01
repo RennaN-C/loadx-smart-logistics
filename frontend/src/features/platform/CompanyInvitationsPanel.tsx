@@ -1,11 +1,66 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../services/api";
-import type { Invitation, IssuedLink } from "./api";
+import type { Invitation } from "./api";
+import { date, label } from "./platformFormat";
+
+function invitationStatus(row: Invitation): string {
+  if (row.accepted_at) return "Aceito";
+  if (row.revoked_at) return "Revogado";
+  return `Expira em ${date(row.expires_at)}`;
+}
 
 export function CompanyInvitationsPanel() {
-  const [rows, setRows] = useState<Invitation[]>([]); const [email, setEmail] = useState(""); const [role, setRole] = useState("CHECKER"); const [reason, setReason] = useState(""); const [link, setLink] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => { setLoading(true); try { setRows((await api.get<Invitation[]>("/organization-invitations")).data); } finally { setLoading(false); } }, []);
-  useEffect(() => { void load().catch((e: unknown) => setError(e instanceof Error ? e.message : "Falha ao consultar convites.")); }, [load]);
-  const revoke = async (id: string) => { if (reason.trim().length < 8) { setError("Informe uma justificativa de pelo menos 8 caracteres."); return; } setBusy(true); setError(""); try { await api.post(`/organization-invitations/${id}/revoke`, { reason }); await load(); } catch (e: unknown) { setError(e instanceof Error ? e.message : "Falha ao revogar convite."); } finally { setBusy(false); } };
-  return <section className="platform-card"><h2>Convites para esta empresa</h2><p>Vincule uma identidade existente ou convide uma nova conta. O papel vale somente na organização selecionada. Entregue o link por canal privado ao destinatário.</p>{error && <p role="alert">{error}</p>}{loading && <output>Carregando convites…</output>}<form className="platform-form" onSubmit={(event) => { event.preventDefault(); setBusy(true); setError(""); setLink(""); void api.post<IssuedLink>("/organization-invitations", { email, role, reason }).then(async ({ data }) => { setLink(`${window.location.origin}/platform/onboarding#invite=${encodeURIComponent(data.token)}`); await load(); }).catch((e: unknown) => setError(e instanceof Error ? e.message : "Falha ao emitir convite.")).finally(() => setBusy(false)); }}><label>Email a convidar<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label><label>Papel nesta empresa<select value={role} onChange={(e) => setRole(e.target.value)}>{["CHECKER", "LOGISTICS_MANAGER", "ADMIN"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Justificativa do convite ou revogação<input minLength={8} maxLength={255} required value={reason} onChange={(e) => setReason(e.target.value)} /></label><button type="submit" disabled={busy} className="btn-primary">Emitir convite para esta empresa</button></form>{link && <div><label>Link privado de uso único<input readOnly value={link} onFocus={(e) => e.target.select()} /></label><button type="button" onClick={() => setLink("")}>Ocultar convite</button></div>}{rows.map((row) => <div className="platform-row" key={row.id}><span>{row.email_normalized} · {row.role} · {row.accepted_at ? "Aceito" : row.revoked_at ? "Revogado" : `Expira ${new Date(row.expires_at).toLocaleString("pt-BR")}`}</span>{!row.accepted_at && !row.revoked_at && <button type="button" disabled={busy} onClick={() => { void revoke(row.id); }}>Revogar convite de {row.email_normalized}</button>}</div>)}{!loading && !rows.length && <p>Nenhum convite emitido nesta empresa.</p>}</section>;
+  const [rows, setRows] = useState<Invitation[]>([]);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setRows((await api.get<Invitation[]>("/organization-invitations")).data);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load().catch((error_: unknown) => setError(error_ instanceof Error ? error_.message : "Falha ao consultar convites."));
+  }, [load]);
+
+  async function revoke(id: string) {
+    if (reason.trim().length < 8) {
+      setError("Informe uma justificativa de pelo menos 8 caracteres.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(`/organization-invitations/${id}/revoke`, { reason: reason.trim() });
+      await load();
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_.message : "Falha ao revogar convite.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="platform-card">
+    <h2>Convites para esta empresa</h2>
+    <p>Os convites são emitidos pela administração do LoadX. Consulte e revogue os convites desta empresa aqui.</p>
+    {error && <p role="alert">{error}</p>}
+    {loading && <output>Carregando convites…</output>}
+    {rows.length > 0 && <div className="platform-form"><label>
+      <span>Justificativa para revogação</span>
+      <input minLength={8} maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} />
+    </label></div>}
+    {rows.map((row) => <div className="platform-row" key={row.id}>
+      <span>{row.email_normalized} · {label(row.role)} · {invitationStatus(row)}</span>
+      {!row.accepted_at && !row.revoked_at && <button type="button" disabled={busy} onClick={() => { void revoke(row.id); }}>
+        Revogar convite de {row.email_normalized}
+      </button>}
+    </div>)}
+    {!loading && !rows.length && !error && <p>Nenhum convite emitido nesta empresa.</p>}
+  </section>;
 }
