@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.exceptions import ApiError
 from app.core.pagination import PageResponse, Pagination, to_page_response
+from app.core.responses import openapi_error_responses
 from app.modules.status_history.router import (
     AuditEntityType,
     AuditEventType,
@@ -20,7 +21,11 @@ from app.modules.status_history.service import AuditInvalidPeriodError, AuditSer
 router = APIRouter(prefix="/record-history", tags=["record-history"])
 
 
-@router.get("", response_model=PageResponse[AuditEntryRead])
+@router.get(
+    "",
+    response_model=PageResponse[AuditEntryRead],
+    responses=openapi_error_responses(401, 403, 404, 422),
+)
 def record_history(
     pagination: Pagination,
     current_user: AuditReader,

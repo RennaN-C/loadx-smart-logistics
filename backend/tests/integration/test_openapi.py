@@ -6,6 +6,199 @@ from app.core.config import Settings
 from app.main import create_app
 
 EXPECTED_ERROR_STATUSES = {
+    ("/api/v1/platform/session", "post"): {"401", "403", "422", "429", "503", "500"},
+    ("/api/v1/platform/me", "get"): {"401", "403", "500"},
+    ("/api/v1/platform/session", "delete"): {"401", "403", "500"},
+    ("/api/v1/platform/dashboard", "get"): {"401", "403", "500"},
+    ("/api/v1/platform/organizations", "get"): {
+        "401",
+        "403",
+        "422",
+        "409",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations", "post"): {
+        "401",
+        "403",
+        "422",
+        "409",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations/{identity}", "put"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations/{identity}/state", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations/{identity}/memberships", "get"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations/{identity}/memberships/{membership_id}", "patch"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations/{identity}/invitations", "get"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/organizations/{identity}/invitations", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/invitations/{identity}/revoke", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/public/invitations/accept", "post"): {
+        "400",
+        "401",
+        "403",
+        "409",
+        "422",
+        "429",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/public/status", "get"): {"409", "422", "503", "500"},
+    ("/api/v1/platform/public/registrations", "post"): {
+        "409",
+        "422",
+        "429",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/public/registrations/verify", "post"): {
+        "400",
+        "409",
+        "422",
+        "429",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/registrations", "get"): {
+        "401",
+        "403",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/registrations/{identity}/verification", "post"): {
+        "401",
+        "403",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/registrations/{identity}/decision", "post"): {
+        "401",
+        "403",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/audit", "get"): {"401", "403", "409", "422", "503", "500"},
+    ("/api/v1/platform/settings", "get"): {"401", "403", "409", "422", "503", "500"},
+    ("/api/v1/platform/settings", "put"): {"401", "403", "409", "422", "503", "500"},
+    ("/api/v1/platform/health", "get"): {"401", "403", "409", "422", "503", "500"},
+    ("/api/v1/platform/queue", "get"): {"401", "403", "409", "422", "503", "500"},
+    ("/api/v1/platform/support-requests", "get"): {
+        "401",
+        "403",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/support-requests", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/platform/support-requests/{identity}/execute", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/support-authorizations", "get"): {"401", "403", "500"},
+    ("/api/v1/support-authorizations/{identity}/decision", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "500",
+    },
+    ("/api/v1/organization-invitations", "get"): {"401", "403", "500"},
+    ("/api/v1/organization-invitations", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/organization-invitations/{identity}/revoke", "post"): {
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "503",
+        "500",
+    },
+    ("/api/v1/record-history", "get"): {"401", "403", "404", "422", "500"},
     ("/api/v1/assistant/messages", "post"): {"401", "403", "404", "422", "429", "500"},
     ("/api/v1/load-distributions/optimization-requests/{request_key}", "get"): {
         "401",
@@ -687,6 +880,11 @@ EXPECTED_ERROR_STATUSES[("/api/v1/webhooks/controlled-events", "post")] = {
 
 PUBLIC_OPERATIONS = frozenset(
     {
+        ("/api/v1/platform/session", "post"),
+        ("/api/v1/platform/public/status", "get"),
+        ("/api/v1/platform/public/registrations", "post"),
+        ("/api/v1/platform/public/registrations/verify", "post"),
+        ("/api/v1/platform/public/invitations/accept", "post"),
         ("/health", "get"),
         ("/ready", "get"),
         ("/api/v1/auth/login", "post"),
@@ -696,8 +894,14 @@ PUBLIC_OPERATIONS = frozenset(
         ("/api/v1/auth/mfa/verify", "post"),
     }
 )
+PLATFORM_PROTECTED_OPERATIONS = frozenset(
+    operation
+    for operation in EXPECTED_ERROR_STATUSES
+    if operation[0].startswith("/api/v1/platform/")
+    and operation not in PUBLIC_OPERATIONS
+)
 PROTECTED_OPERATIONS = frozenset(EXPECTED_ERROR_STATUSES).difference(
-    PUBLIC_OPERATIONS, SIGNED_OPERATIONS
+    PUBLIC_OPERATIONS, SIGNED_OPERATIONS, PLATFORM_PROTECTED_OPERATIONS
 )
 HTTP_METHODS = frozenset({"get", "post", "patch", "put", "delete"})
 
@@ -798,6 +1002,16 @@ def test_openapi_documents_cookie_authentication_for_protected_routes() -> None:
 
     for path, method in PROTECTED_OPERATIONS:
         assert schema["paths"][path][method]["security"] == [{"SessionCookie": []}]
+
+    assert schema["components"]["securitySchemes"]["PlatformSessionCookie"] == {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "loadx_platform_session",
+    }
+    for path, method in PLATFORM_PROTECTED_OPERATIONS:
+        assert schema["paths"][path][method]["security"] == [
+            {"PlatformSessionCookie": []}
+        ]
 
     for path, method in PUBLIC_OPERATIONS:
         assert "security" not in schema["paths"][path][method]

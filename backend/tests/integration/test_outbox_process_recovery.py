@@ -24,7 +24,7 @@ from app.modules.notifications.outbox_service import Claim, OutboxService
 from app.modules.status_history.models import AuditEvent
 from tests.integration.auth_helpers import issue_session_headers
 from tests.integration.test_external_commands import scenario
-from tests.integration.test_outbox import due, queued, session_factory, snapshot
+from tests.integration.test_outbox import due, queued, retry, session_factory, snapshot
 
 __all__ = ("queued", "scenario", "session_factory")
 ROOT = Path(__file__).resolve().parents[2]
@@ -128,9 +128,13 @@ def test_process_crash_lease_recovery_admin_retry_and_stale_result_fencing(
     assert run(s, "mock") == {"progressed": False, "calls": 0}
     assert snapshot(s, identifier) == ("UNCERTAIN", 1, 1, "LEASE_EXPIRED")
     command = uuid.uuid4()
-    first = admin_retry(client, s, identifier, command)
-    second = admin_retry(client, s, identifier, command)
-    assert first.status_code == second.status_code == 200
+    denied = admin_retry(client, s, identifier, command)
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "PLATFORM_CONSOLE_REQUIRED"
+    # Exercise retry idempotency at the scoped service boundary. The new HTTP
+    # delegation and independent approval are covered by platform integration tests.
+    assert retry(s, identifier, command).status == "PENDING"
+    assert retry(s, identifier, command).status == "PENDING"
     assert snapshot(s, identifier)[:3] == ("PENDING", 0, 1)
     assert run(s, "mock") == {"progressed": True, "calls": 1}
     old = Claim(identifier, 1, DeliveryEnvelope("", "", ""))
@@ -207,13 +211,13 @@ def test_unknown_timeout_never_retries_automatically_and_api_is_sanitized(
     response = client.get(
         f"/api/v1/outbox-events/{identifier}/attempts", headers=headers
     )
-    assert response.status_code == 200
-    assert response.json()["items"][0]["error_code"] == "TIMEOUT_UNKNOWN"
+    assert response.status_code == 403
+    assert response.json()["code"] == "PLATFORM_CONSOLE_REQUIRED"
+    assert attempts(s, identifier)[0][3] == "TIMEOUT_UNKNOWN"
     assert "fixture-only-sensitive-marker" not in response.text
     command = uuid.uuid4()
-    assert admin_retry(client, s, identifier, command).status_code == 200
+    assert admin_retry(client, s, identifier, command).status_code == 403
+    assert retry(s, identifier, command).status == "PENDING"
     assert run(s, "mock") == {"progressed": True, "calls": 1}
-    replay = admin_retry(client, s, identifier, command)
-    assert replay.status_code == 200
-    assert replay.json()["status"] == "SUCCEEDED"
+    assert retry(s, identifier, command).status == "SUCCEEDED"
     assert run(s, "mock") == {"progressed": False, "calls": 0}

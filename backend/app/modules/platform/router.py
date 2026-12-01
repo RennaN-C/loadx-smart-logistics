@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.observability import request_id_context
+from app.core.responses import openapi_error_responses
 from app.database.session import get_db
 from app.modules.auth.dependencies import get_organization_db, require_roles
 from app.modules.auth.sessions import AuthSessionService
@@ -78,7 +79,7 @@ def source_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-@router.post("/session")
+@router.post("/session", responses=openapi_error_responses(401, 403, 422, 429, 503))
 def login(data: PlatformLogin, request: Request, response: Response, db: Db) -> dict:
     try:
         user, token = PlatformAuthService(db).login(data, source_ip(request))
@@ -89,12 +90,12 @@ def login(data: PlatformLogin, request: Request, response: Response, db: Db) -> 
     return {"id": user.id, "name": user.name, "role": "PLATFORM_OWNER"}
 
 
-@router.get("/me")
+@router.get("/me", responses=openapi_error_responses(401, 403))
 def me(owner: Owner) -> dict:
     return {"id": owner.user.id, "name": owner.user.name, "role": "PLATFORM_OWNER"}
 
 
-@router.delete("/session", status_code=204)
+@router.delete("/session", status_code=204, responses=openapi_error_responses(401, 403))
 def logout(owner: Owner, response: Response, db: Db) -> None:
     owner.session.revoked_at = PlatformRepository.now()
     PlatformRepository(db).audit(
@@ -113,44 +114,63 @@ def logout(owner: Owner, response: Response, db: Db) -> None:
     )
 
 
-@router.get("/dashboard")
+@router.get("/dashboard", responses=openapi_error_responses(401, 403))
 def dashboard(owner: Owner, service: Service) -> dict:
     return {**service.repo.dashboard(), "test_mode": settings.platform_test_mode}
 
 
-@router.get("/organizations")
+@router.get(
+    "/organizations",
+    responses=openapi_error_responses(401, 403, 422, 409, 503),
+)
 def organizations(owner: Owner, service: Service, offset: Offset = 0) -> list[dict]:
     return service.repo.organizations(offset)
 
 
-@router.post("/organizations", status_code=201)
+@router.post(
+    "/organizations",
+    status_code=201,
+    responses=openapi_error_responses(401, 403, 422, 409, 503),
+)
 def create_organization(
     data: OrganizationWrite, owner: Owner, service: Service
 ) -> dict:
     return service.create_organization(data, owner.user.id)
 
 
-@router.put("/organizations/{identity}")
+@router.put(
+    "/organizations/{identity}",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def edit_organization(
     identity: uuid.UUID, data: OrganizationWrite, owner: Owner, service: Service
 ) -> dict:
     return service.edit_organization(identity, data, owner.user.id)
 
 
-@router.post("/organizations/{identity}/state")
+@router.post(
+    "/organizations/{identity}/state",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def state(
     identity: uuid.UUID, data: OrganizationState, owner: Owner, service: Service
 ) -> dict:
     return service.set_state(identity, data, owner.user.id)
 
 
-@router.get("/organizations/{identity}/memberships")
+@router.get(
+    "/organizations/{identity}/memberships",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def memberships(identity: uuid.UUID, owner: Owner, service: Service) -> list[dict]:
     service.organization(identity)
     return service.repo.memberships(identity)
 
 
-@router.patch("/organizations/{identity}/memberships/{membership_id}")
+@router.patch(
+    "/organizations/{identity}/memberships/{membership_id}",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def update_membership(
     identity: uuid.UUID,
     membership_id: uuid.UUID,
@@ -161,32 +181,45 @@ def update_membership(
     return service.update_membership(identity, membership_id, data, owner.user.id)
 
 
-@router.get("/organizations/{identity}/invitations")
+@router.get(
+    "/organizations/{identity}/invitations",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def invitations(identity: uuid.UUID, owner: Owner, service: Service) -> list[dict]:
     service.organization(identity)
     return service.repo.invitations(identity)
 
 
-@router.post("/organizations/{identity}/invitations", status_code=201)
+@router.post(
+    "/organizations/{identity}/invitations",
+    status_code=201,
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def invite(
     identity: uuid.UUID, data: InvitationWrite, owner: Owner, service: Service
 ) -> dict:
     return service.invite(identity, data, owner.user.id)
 
 
-@router.post("/invitations/{identity}/revoke")
+@router.post(
+    "/invitations/{identity}/revoke",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def revoke_invitation(
     identity: uuid.UUID, data: Reason, owner: Owner, service: Service
 ) -> dict:
     return service.revoke_invitation(identity, owner.user.id, data.reason)
 
 
-@router.post("/public/invitations/accept")
+@router.post(
+    "/public/invitations/accept",
+    responses=openapi_error_responses(400, 401, 403, 409, 422, 429, 503),
+)
 def accept(data: InvitationAccept, request: Request, service: Service) -> dict:
     return service.accept_invitation(data, source_ip(request))
 
 
-@router.get("/public/status")
+@router.get("/public/status", responses=openapi_error_responses(409, 422, 503))
 def public_status(service: Service) -> dict:
     values = service.repo.settings()
     return {
@@ -195,51 +228,67 @@ def public_status(service: Service) -> dict:
     }
 
 
-@router.post("/public/registrations", status_code=202)
+@router.post(
+    "/public/registrations",
+    status_code=202,
+    responses=openapi_error_responses(409, 422, 429, 503),
+)
 def register(data: RegistrationWrite, request: Request, service: Service) -> dict:
     return service.submit_registration(data, source_ip(request))
 
 
-@router.post("/public/registrations/verify")
+@router.post(
+    "/public/registrations/verify",
+    responses=openapi_error_responses(400, 409, 422, 429, 503),
+)
 def verify(data: TokenInput, request: Request, service: Service) -> dict:
     return service.verify_contact(data.token.get_secret_value(), source_ip(request))
 
 
-@router.get("/registrations")
+@router.get(
+    "/registrations",
+    responses=openapi_error_responses(401, 403, 409, 422, 503),
+)
 def registrations(owner: Owner, service: Service) -> list[dict]:
     return service.repo.requests()
 
 
-@router.post("/registrations/{identity}/verification")
+@router.post(
+    "/registrations/{identity}/verification",
+    responses=openapi_error_responses(401, 403, 409, 422, 503),
+)
 def verification(
     identity: uuid.UUID, data: Reason, owner: Owner, service: Service
 ) -> dict:
     return service.issue_verification(identity, owner.user.id, data.reason)
 
 
-@router.post("/registrations/{identity}/decision")
+@router.post(
+    "/registrations/{identity}/decision",
+    responses=openapi_error_responses(401, 403, 409, 422, 503),
+)
 def decision(
     identity: uuid.UUID, data: Reason, approve: bool, owner: Owner, service: Service
 ) -> dict:
     return service.decide_registration(identity, approve, owner.user.id, data.reason)
 
 
-@router.get("/audit")
+@router.get("/audit", responses=openapi_error_responses(401, 403, 409, 422, 503))
 def audit(owner: Owner, service: Service, offset: Offset = 0) -> list[dict]:
     return service.repo.audit_entries(offset)
 
 
-@router.get("/settings")
+@router.get("/settings", responses=openapi_error_responses(401, 403, 409, 422, 503))
 def read_settings(owner: Owner, service: Service) -> dict:
     return service.repo.settings()
 
 
-@router.put("/settings")
+@router.put("/settings", responses=openapi_error_responses(401, 403, 409, 422, 503))
 def write_settings(data: PlatformSettingsWrite, owner: Owner, service: Service) -> dict:
     return service.update_settings(data, owner.user.id)
 
 
-@router.get("/health")
+@router.get("/health", responses=openapi_error_responses(401, 403, 409, 422, 503))
 async def health(request: Request, owner: Owner, service: Service) -> dict:
     config = request.app.state.integration_health_settings
     report = await IntegrationHealthService(
@@ -257,22 +306,32 @@ async def health(request: Request, owner: Owner, service: Service) -> dict:
     return report.model_dump()
 
 
-@router.get("/queue")
+@router.get("/queue", responses=openapi_error_responses(401, 403, 409, 422, 503))
 def queue(owner: Owner, service: Service, offset: Offset = 0) -> list[dict]:
     return service.technical_queue(offset, owner.user.id)
 
 
-@router.get("/support-requests")
+@router.get(
+    "/support-requests",
+    responses=openapi_error_responses(401, 403, 409, 422, 503),
+)
 def support_requests(owner: Owner, service: Service) -> list[dict]:
     return service.repo.support_requests()
 
 
-@router.post("/support-requests", status_code=201)
+@router.post(
+    "/support-requests",
+    status_code=201,
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def support_request(data: SupportWrite, owner: Owner, service: Service) -> dict:
     return service.request_support(data, owner.user.id)
 
 
-@router.post("/support-requests/{identity}/execute")
+@router.post(
+    "/support-requests/{identity}/execute",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def execute_support(identity: uuid.UUID, owner: Owner, service: Service) -> dict:
     return service.execute_support(identity, owner.user.id)
 
@@ -281,12 +340,15 @@ TenantDb = Annotated[Session, Depends(get_organization_db)]
 TenantAdmin = Annotated[User, Depends(require_roles("ADMIN"))]
 
 
-@support_router.get("")
+@support_router.get("", responses=openapi_error_responses(401, 403))
 def tenant_support(db: TenantDb, admin: TenantAdmin) -> list[dict]:
     return PlatformRepository(db).support_requests(admin.organization_id)
 
 
-@support_router.post("/{identity}/decision")
+@support_router.post(
+    "/{identity}/decision",
+    responses=openapi_error_responses(401, 403, 404, 409, 422),
+)
 def tenant_decision(
     identity: uuid.UUID, data: SupportDecision, db: TenantDb, admin: TenantAdmin
 ) -> dict:
@@ -300,19 +362,26 @@ invitation_router = APIRouter(
 )
 
 
-@invitation_router.get("")
+@invitation_router.get("", responses=openapi_error_responses(401, 403))
 def company_invitations(db: TenantDb, admin: TenantAdmin) -> list[dict]:
     return PlatformRepository(db).invitations(admin.organization_id)
 
 
-@invitation_router.post("", status_code=201)
+@invitation_router.post(
+    "",
+    status_code=201,
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def company_invite(
     data: InvitationWrite, db: TenantDb, admin: TenantAdmin, service: Service
 ) -> dict:
     return service.invite(admin.organization_id, data, admin.id)
 
 
-@invitation_router.post("/{identity}/revoke")
+@invitation_router.post(
+    "/{identity}/revoke",
+    responses=openapi_error_responses(401, 403, 404, 409, 422, 503),
+)
 def company_revoke(
     identity: uuid.UUID,
     data: Reason,
