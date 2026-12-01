@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import Select, String, asc, cast, desc, func, select
+from sqlalchemy import Select, String, and_, asc, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.pagination import PageResult, PaginationParams
@@ -234,6 +234,8 @@ class TripRepository:
         *,
         driver_id: uuid.UUID | None,
         status: str | None,
+        search: str | None = None,
+        delivery_id: uuid.UUID | None = None,
     ) -> PageResult[Delivery]:
         filters = [Delivery.organization_id == self.organization_id]
         if driver_id is not None:
@@ -241,7 +243,27 @@ class TripRepository:
         if status is not None:
             filters.append(Delivery.status == status)
         direction = asc if pagination.sort_order == "asc" else desc
-        scope = select(Delivery).join(Trip, Trip.id == Delivery.trip_id).where(*filters)
+        pattern = search_pattern(search)
+        if pattern is not None:
+            filters.append(
+                or_(
+                    cast(Delivery.id, String).ilike(pattern, escape="\\"),
+                    cast(Delivery.order_id, String).ilike(pattern, escape="\\"),
+                )
+            )
+        if delivery_id is not None:
+            filters.append(Delivery.id == delivery_id)
+        scope = (
+            select(Delivery)
+            .join(
+                Trip,
+                and_(
+                    Trip.id == Delivery.trip_id,
+                    Trip.organization_id == Delivery.organization_id,
+                ),
+            )
+            .where(*filters)
+        )
         total = self.db.scalar(scope.with_only_columns(func.count(Delivery.id))) or 0
         deliveries = self.db.scalars(
             scope.order_by(direction(Trip.created_at), direction(Delivery.id))
