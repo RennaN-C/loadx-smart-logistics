@@ -53,7 +53,10 @@ EXPECTED_ERROR_STATUSES = {
         "503",
         "500",
     },
-    ("/api/v1/platform/organizations/{identity}/memberships/{membership_id}", "patch"): {
+    (
+        "/api/v1/platform/organizations/{identity}/memberships/{membership_id}",
+        "patch",
+    ): {
         "401",
         "403",
         "404",
