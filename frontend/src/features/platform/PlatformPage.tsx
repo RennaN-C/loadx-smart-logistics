@@ -1,101 +1,429 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { BrandPanel } from "../auth/components/BrandPanel";
+import { Icon, type IconName } from "../../components/Icon";
+import { Modal } from "../../components/Modal";
+import { ApiError } from "../../types/api";
+import { PlatformBrand } from "./PlatformIdentity";
+import { PlatformLogin } from "./PlatformLogin";
+import { PlatformDashboard, Status, Table } from "./PlatformPresentation";
+import { date, diagnostic, label } from "./platformFormat";
 import { platformApi as api, type Audit, type Dashboard, type Health, type Invitation, type IssuedLink, type Member, type Organization, type PlatformOwner, type QueueEvent, type Registration, type SupportRequest } from "./api";
 import "./PlatformPage.css";
 
-type Tab = "dashboard" | "organizations" | "registrations" | "health" | "queue" | "audit" | "settings";
-const TABS: { id: Tab; label: string }[] = [{ id: "dashboard", label: "Visão geral" }, { id: "organizations", label: "Empresas e acessos" }, { id: "registrations", label: "Solicitações" }, { id: "health", label: "Saúde e integrações" }, { id: "queue", label: "Fila e intervenções" }, { id: "audit", label: "Auditoria da plataforma" }, { id: "settings", label: "Configurações globais" }];
-const initialCompany = { legal_name: "", display_name: "", cnpj: "", phone: "", email: "", logo_reference: "" };
-function errorText(error: unknown): string { return error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente."; }
-function date(value: string | null): string { return value ? new Date(value).toLocaleString("pt-BR") : "—"; }
+const tabs = {
+  dashboard: { label: "Visão geral", description: "Acompanhe empresas, acessos e a atividade da plataforma.", icon: "home" },
+  organizations: { label: "Empresas e acessos", description: "Gerencie empresas, vínculos de acesso e convites.", icon: "users" },
+  registrations: { label: "Solicitações", description: "Analise as solicitações de cadastro já recebidas.", icon: "orders" },
+  health: { label: "Saúde e integrações", description: "Consulte a disponibilidade dos serviços e integrações do LoadX.", icon: "gauge" },
+  queue: { label: "Fila e suporte", description: "Acompanhe os eventos e solicite autorização à empresa para reprocessá-los.", icon: "planning" },
+  audit: { label: "Auditoria", description: "Consulte o histórico de atividades administrativas.", icon: "report" },
+  settings: { label: "Configurações", description: "Defina o endereço de contato da administração da plataforma.", icon: "settings" },
+} satisfies Record<string, { label: string; description: string; icon: IconName }>;
+
+type Tab = keyof typeof tabs;
+const companyFields = [
+  { key: "legal_name", label: "Razão social", required: true },
+  { key: "display_name", label: "Nome de exibição", required: true },
+  { key: "cnpj", label: "CNPJ" }, { key: "phone", label: "Telefone", type: "tel" },
+  { key: "email", label: "E-mail de contato", type: "email" },
+  { key: "logo_reference", label: "Endereço do logotipo (HTTPS)", type: "url", max: 2048 },
+] as const satisfies readonly { key: keyof Organization; label: string; required?: boolean; type?: string; max?: number }[];
+
+const inviteRoles = ["ADMIN", "LOGISTICS_MANAGER", "CHECKER"];
+const errorText = (error: unknown) => error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
+
+type Action = { title: string; run: (reason: string) => Promise<unknown> };
+
+function Reason() {
+  return <label>Justificativa<input name="reason" minLength={8} maxLength={255} required placeholder="Descreva o motivo da ação" /></label>;
+}
+
+function CellTitle({ title, detail }: { readonly title: string; readonly detail?: string | null }) {
+  return <><strong>{title}</strong>{detail && <small>{detail}</small>}</>;
+}
 
 export function PlatformPage() {
   const [owner, setOwner] = useState<PlatformOwner | null>(null);
   const [checking, setChecking] = useState(true);
+  const [sessionError, setSessionError] = useState("");
   const [tab, setTab] = useState<Tab>("dashboard");
-  const [loading, setLoading] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.get<PlatformOwner>("/me", controller.signal)
+      .then((user) => { if (!controller.signal.aborted) setOwner(user); })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted && !(failure instanceof ApiError && failure.status === 401)) setSessionError(errorText(failure));
+      })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    return () => controller.abort();
+  }, []);
+
+  const signedOut = useCallback(() => {
+    setOwner(null); setTab("dashboard"); setSessionError(""); setMenuOpen(false);
+  }, []);
+  if (!owner) return <PlatformLogin onLogin={setOwner} checking={checking} sessionError={sessionError} />;
+
+  return <div className={`platform-ui platform-shell ${collapsed ? "platform-collapsed" : ""} ${menuOpen ? "platform-menu-open" : ""}`}>
+    <aside className="platform-sidebar">
+      <PlatformBrand />
+      <nav aria-label="Administração da plataforma" id="platform-navigation">
+        {(Object.keys(tabs) as Tab[]).map((key) => <button key={key} type="button" title={tabs[key].label}
+          aria-label={tabs[key].label} aria-current={key === tab ? "page" : undefined} onClick={() => { setTab(key); setMenuOpen(false); }}>
+          <Icon name={tabs[key].icon} size={20} /><span>{tabs[key].label}</span>
+        </button>)}
+      </nav>
+      <Link className="platform-operation" to="/" title="Operação da empresa" aria-label="Operação da empresa">
+        <Icon name="truck" size={20} /><span>Operação da empresa</span>
+      </Link>
+    </aside>
+    <div className="platform-workspace">
+      <header className="platform-topbar">
+        <button className="platform-desktop-menu" type="button" aria-controls="platform-navigation" aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expandir menu" : "Recolher menu"} onClick={() => setCollapsed(!collapsed)}><span className="platform-menu-icon" aria-hidden="true" /></button>
+        <button className="platform-mobile-menu" type="button" aria-controls="platform-navigation" aria-expanded={menuOpen}
+          aria-label={menuOpen ? "Fechar menu" : "Abrir menu"} onClick={() => setMenuOpen(!menuOpen)}><span className="platform-menu-icon" aria-hidden="true" /></button>
+        <span className="platform-breadcrumb">Administração <span aria-hidden="true">/</span> <strong>{tabs[tab].label}</strong></span>
+        <span className="platform-user"><span aria-hidden="true">{owner.name.slice(0, 1).toUpperCase()}</span><strong>{owner.name}</strong></span>
+        <Logout onLogout={signedOut} />
+      </header>
+      <main className="platform-content">
+        <header className={`platform-heading ${tab === "dashboard" ? "platform-hero" : ""}`}>
+          <div><h1>{tab === "dashboard" ? "Painel da plataforma" : tabs[tab].label}</h1><p>{tabs[tab].description}</p></div>
+        </header>
+        <PlatformSection key={tab} tab={tab} onExpired={signedOut} />
+      </main>
+    </div>
+  </div>;
+}
+
+function Logout({ onLogout }: { readonly onLogout: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function logout() {
+    setBusy(true);
+    setError("");
+    try { await api.logout(); onLogout(); }
+    catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) onLogout();
+      else setError(errorText(failure));
+    } finally { setBusy(false); }
+  }
+  return <div className="platform-logout">
+    <button type="button" disabled={busy} onClick={() => { void logout(); }} title="Sair" aria-label="Sair"><Icon name="logout" size={20} /></button>
+    {error && <p className="platform-alert" role="alert">{error}</p>}
+  </div>;
+}
+
+function PlatformSection({ tab, onExpired }: { readonly tab: Tab; readonly onExpired: () => void }) {
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [reason, setReason] = useState("");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
-  const [audit, setAudit] = useState<Audit[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
   const [queue, setQueue] = useState<QueueEvent[]>([]);
   const [support, setSupport] = useState<SupportRequest[]>([]);
+  const [audit, setAudit] = useState<Audit[]>([]);
   const [supportContact, setSupportContact] = useState("");
-  const [registrationOpen, setRegistrationOpen] = useState(false);
-  const [selected, setSelected] = useState("");
-  const [editing, setEditing] = useState("");
-  const [company, setCompany] = useState(initialCompany);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState("ADMIN");
+  const [action, setAction] = useState<Action | null>(null);
+  const [company, setCompany] = useState<Organization | "new" | null>(null);
+  const [selected, setSelected] = useState<Organization | null>(null);
   const [link, setLink] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const reload = () => setRevision((value) => value + 1);
 
-  useEffect(() => { let active = true; void api.get<PlatformOwner>("/me").then((user) => { if (active) setOwner(user); }).catch(() => undefined).finally(() => { if (active) setChecking(false); }); return () => { active = false; }; }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      setLoading(true);
+      setLoadError("");
+      try {
+        switch (tab) {
+          case "dashboard": await api.get<Dashboard>("/dashboard", signal).then((data) => { if (!signal.aborted) setDashboard(data); }); break;
+          case "organizations": await api.get<Organization[]>(`/organizations?offset=${offset}`, signal).then((data) => { if (!signal.aborted) setOrganizations(data); }); break;
+          case "registrations": await api.get<Registration[]>("/registrations", signal).then((data) => { if (!signal.aborted) setRegistrations(data); }); break;
+          case "audit": await api.get<Audit[]>(`/audit?offset=${offset}`, signal).then((data) => { if (!signal.aborted) setAudit(data); }); break;
+          case "health": await api.get<Health>("/health", signal).then((data) => { if (!signal.aborted) setHealth(data); }); break;
+          case "queue": {
+            const [events, approvals] = await Promise.all([api.get<QueueEvent[]>(`/queue?offset=${offset}`, signal), api.get<SupportRequest[]>("/support-requests", signal)]);
+            if (!signal.aborted) { setQueue(events); setSupport(approvals); }
+            break;
+          }
+          case "settings": await api.get<Record<string, string>>("/settings", signal).then((data) => { if (!signal.aborted) setSupportContact(data.support_contact ?? ""); }); break;
+        }
+      } catch (failure) {
+        if (!signal.aborted) {
+          if (failure instanceof ApiError && failure.status === 401) onExpired();
+          else setLoadError(errorText(failure));
+        }
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [tab, offset, revision, onExpired]);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    try {
-      if (tab === "dashboard") setDashboard(await api.get<Dashboard>("/dashboard", signal));
-      if (tab === "organizations") setOrganizations(await api.get<Organization[]>(`/organizations?offset=${offset}`, signal));
-      if (tab === "registrations") setRegistrations(await api.get<Registration[]>("/registrations", signal));
-      if (tab === "audit") setAudit(await api.get<Audit[]>(`/audit?offset=${offset}`, signal));
-      if (tab === "health") setHealth(await api.get<Health>("/health", signal));
-      if (tab === "queue") { const [events, approvals] = await Promise.all([api.get<QueueEvent[]>(`/queue?offset=${offset}`, signal), api.get<SupportRequest[]>("/support-requests", signal)]); setQueue(events); setSupport(approvals); }
-      if (tab === "settings") { const values = await api.get<Record<string, string>>("/settings", signal); setSupportContact(values.support_contact ?? ""); setRegistrationOpen(values.registration_open === "true"); }
-    } finally { setLoading(false); }
-  }, [tab, offset]);
-  useEffect(() => { if (!owner) return; const controller = new AbortController(); void refresh(controller.signal).catch((e: unknown) => { if (!controller.signal.aborted) setError(errorText(e)); }); return () => controller.abort(); }, [owner, refresh]);
-  const refreshMembers = useCallback(async (signal?: AbortSignal) => { if (!selected) return; const [m, i] = await Promise.all([api.get<Member[]>(`/organizations/${selected}/memberships`, signal), api.get<Invitation[]>(`/organizations/${selected}/invitations`, signal)]); setMembers(m); setInvitations(i); }, [selected]);
-  useEffect(() => { if (!selected) return; const controller = new AbortController(); void refreshMembers(controller.signal).catch((e: unknown) => { if (!controller.signal.aborted) setError(errorText(e)); }); return () => controller.abort(); }, [selected, refreshMembers]);
-
-  const act = async (operation: () => Promise<unknown>, needsReason = true) => {
-    if (needsReason && reason.trim().length < 8) { setError("Informe uma justificativa de pelo menos 8 caracteres."); return; }
+  async function act(operation: () => Promise<unknown>, close?: () => void, refresh = true) {
+    if (busy) return;
     setBusy(true); setError(""); setNotice("");
-    try { await operation(); await refresh(); await refreshMembers(); setNotice("Operação concluída e registrada."); }
-    catch (e: unknown) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  };
-  const reveal = (issued: IssuedLink, kind: "invite" | "verify") => setLink(`${window.location.origin}/platform/onboarding#${kind}=${encodeURIComponent(issued.token)}`);
-  const saveCompany = (event: FormEvent) => { event.preventDefault(); const payload = Object.fromEntries(Object.entries(company).map(([key, value]) => [key, value || null])); void act(async () => { if (editing) await api.put(`/organizations/${editing}`, payload); else await api.post("/organizations", payload); setCompany(initialCompany); setEditing(""); }, false); };
+    try {
+      await operation();
+      close?.();
+      if (refresh) reload();
+      setNotice("Alteração registrada.");
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) onExpired();
+      else setError(errorText(failure));
+    } finally { setBusy(false); }
+  }
 
-  if (checking) return <main className="shell"><output>Verificando sessão global…</output></main>;
-  if (!owner) return <PlatformLogin onLogin={setOwner} />;
-  return <main className="platform-page entity-page">
-    <header className="entity-header"><div><p className="settings-eyebrow">LoadX · Administração global</p><h1>Painel da plataforma</h1><p>{owner.name} · PLATFORM_OWNER</p></div><div className="platform-actions"><Link to="/">Acessar operação com membership</Link><button type="button" className="btn-secondary" disabled={busy} onClick={() => { void act(async () => { await api.logout(); setOwner(null); setLink(""); }, false); }}>Encerrar sessão global</button></div></header>
-    <p className="platform-boundary">A autoridade global não concede leitura de pedidos, documentos ou payloads das empresas. Ativação manual disponível exclusivamente para homologação explícita e temporária.</p>
-    <nav className="section-navigation" aria-label="Administração da plataforma">{TABS.map((item) => <button type="button" key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => { setTab(item.id); setOffset(0); setError(""); setLink(""); }}>{item.label}</button>)}</nav>
-    {error && <p role="alert" className="entity-error">{error}</p>}{notice && <output>{notice}</output>}
-    {link && <section className="platform-link"><h2>Link seguro · exibido uma única vez</h2><p>Entregue somente ao contato verificado por canal privado. Não publique este link em logs ou issues.</p><label>Link de uso único<input readOnly value={link} /></label><button type="button" className="btn-secondary" onClick={() => { if (!navigator.clipboard) { setError("Selecione e copie o link manualmente."); return; } void navigator.clipboard.writeText(link).then(() => setNotice("Link copiado.")).catch(() => setError("Selecione e copie o link manualmente.")); }}>Copiar link</button><button type="button" className="btn-secondary" onClick={() => setLink("")}>Ocultar link</button></section>}
-    {tab !== "dashboard" && tab !== "health" && tab !== "audit" && <label className="platform-reason">Justificativa não secreta para ações administrativas<input minLength={8} maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Descreva o motivo da intervenção" /></label>}
-    {loading && <output>Carregando dados reais…</output>}
-    <div aria-busy={busy}>
-      {tab === "dashboard" && dashboard && <><h2>Indicadores da plataforma</h2><p>Homologação manual: {dashboard.test_mode ? "habilitada por configuração explícita" : "desabilitada"}</p><div className="platform-grid">{(["organizations", "memberships", "registration_requests", "queue"] as const).map((key, index) => <section className="platform-card" key={key}><h3>{["Empresas", "Vínculos", "Solicitações", "Eventos da fila"][index]}</h3>{Object.entries(dashboard[key]).length ? <dl>{Object.entries(dashboard[key]).map(([status, count]) => <div key={status}><dt>{status}</dt><dd>{count}</dd></div>)}</dl> : <p>Nenhum registro.</p>}</section>)}</div></>}
-      {tab === "organizations" && <><h2>Empresas</h2><form className="platform-form" onSubmit={saveCompany}><h3>{editing ? "Editar identificação" : "Cadastrar empresa pendente"}</h3>{Object.entries(company).map(([key, value]) => <label key={key}>{({ legal_name: "Razão social", display_name: "Nome de exibição", cnpj: "CNPJ", phone: "Telefone", email: "Contato", logo_reference: "Logo HTTPS" } as Record<string, string>)[key]}<input value={value} required={["legal_name", "display_name"].includes(key)} maxLength={key === "logo_reference" ? 2048 : 160} onChange={(e) => setCompany({ ...company, [key]: e.target.value })} /></label>)}<button type="submit" className="btn-primary" disabled={busy}>Salvar empresa</button>{editing && <button type="button" className="btn-secondary" onClick={() => { setEditing(""); setCompany(initialCompany); }}>Cancelar edição</button>}</form>
-        <div className="platform-list">{organizations.map((org) => <article className="platform-card" key={org.id}><h3>{org.display_name}</h3><p>{org.status} {org.test_only ? `· Testes até ${date(org.test_access_expires_at)}` : ""}</p><p className="platform-id">{org.id}</p><div className="platform-actions"><button type="button" disabled={busy} onClick={() => { setEditing(org.id); setCompany({ legal_name: org.legal_name, display_name: org.display_name, cnpj: org.cnpj ?? "", phone: org.phone ?? "", email: org.email ?? "", logo_reference: org.logo_reference ?? "" }); }}>Editar</button><button type="button" disabled={busy} onClick={() => { setSelected(org.id); setMembers([]); setInvitations([]); }}>Administradores e vínculos</button>{org.status !== "CANCELED" && <><button type="button" disabled={busy} onClick={() => { void act(() => api.post(`/organizations/${org.id}/state`, { status: "ACTIVE", test_days: 7, reason })); }}>{org.status === "SUSPENDED" ? "Reativar por 7 dias de testes" : "Aprovar / renovar 7 dias de testes"}</button><button type="button" disabled={busy || org.status === "SUSPENDED"} onClick={() => { void act(() => api.post(`/organizations/${org.id}/state`, { status: "SUSPENDED", reason })); }}>Suspender</button></>}</div></article>)}</div>{!loading && !organizations.length && <p>Nenhuma empresa cadastrada.</p>}
-        {selected && <section className="platform-card"><h3>Vínculos e convites · {organizations.find((o) => o.id === selected)?.display_name}</h3><form className="platform-form" onSubmit={(e) => { e.preventDefault(); void act(async () => reveal(await api.post<IssuedLink>(`/organizations/${selected}/invitations`, { email: inviteEmail, role: inviteRole, reason }), "invite")); }}><label>Email do destinatário<input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /></label><label>Papel autorizado<select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>{["ADMIN", "LOGISTICS_MANAGER", "CHECKER"].map((role) => <option key={role}>{role}</option>)}</select></label><button type="submit" className="btn-primary" disabled={busy}>Emitir convite seguro</button></form>
-          {members.map((member) => <div className="platform-row" key={member.id}><span>{member.name} · {member.email} · {member.role} · {member.status}</span><select aria-label={`Papel de ${member.name}`} value={member.role} disabled={busy} onChange={(e) => { void act(() => api.patch(`/organizations/${selected}/memberships/${member.id}`, { role: e.target.value, status: member.status, reason })); }}>{["ADMIN", "LOGISTICS_MANAGER", "CHECKER", ...(member.role === "DRIVER" || member.role === "CUSTOM" ? [member.role] : [])].map((role) => <option key={role}>{role}</option>)}</select><button type="button" disabled={busy} onClick={() => { void act(() => api.patch(`/organizations/${selected}/memberships/${member.id}`, { role: member.role, status: member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE", reason })); }}>{member.status === "ACTIVE" ? "Suspender vínculo" : "Reativar vínculo"}</button><button type="button" disabled={busy} onClick={() => { void act(() => api.patch(`/organizations/${selected}/memberships/${member.id}`, { role: member.role, status: "REMOVED", reason })); }}>Remover vínculo</button></div>)}
-          {!members.length && <p>Sem vínculos. Convide o primeiro administrador; a empresa permanece pendente até o aceite e a ativação explícita.</p>}
-          <h4>Convites</h4>{invitations.map((i) => <div className="platform-row" key={i.id}><span>{i.email_normalized} · {i.role} · {i.accepted_at ? "Aceito" : i.revoked_at ? "Revogado" : `Expira ${date(i.expires_at)}`}</span>{!i.accepted_at && !i.revoked_at && <button type="button" disabled={busy} onClick={() => { void act(() => api.post(`/invitations/${i.id}/revoke`, { reason })); }}>Revogar convite</button>}</div>)}
-        </section>}</>}
-      {tab === "registrations" && <><h2>Solicitações de cadastro</h2>{registrations.map((r) => <article className="platform-card" key={r.id}><h3>{r.display_name}</h3><p>{r.email} · {r.status} · Contato verificado: {date(r.verified_at)}</p><div className="platform-actions">{r.status === "UNVERIFIED" && <button type="button" disabled={busy} onClick={() => { void act(async () => reveal(await api.post<IssuedLink>(`/registrations/${r.id}/verification`, { reason }), "verify")); }}>Gerar verificação para entregar ao contato</button>}{r.status === "PENDING" && <button type="button" disabled={busy} onClick={() => { void act(async () => { const result = await api.post<{ invitation: IssuedLink }>(`/registrations/${r.id}/decision?approve=true`, { reason }); reveal(result.invitation, "invite"); }); }}>Aprovar cadastro e convidar administrador</button>}{["UNVERIFIED", "PENDING"].includes(r.status) && <button type="button" disabled={busy} onClick={() => { void act(() => api.post(`/registrations/${r.id}/decision?approve=false`, { reason })); }}>Rejeitar solicitação</button>}</div></article>)}{!loading && !registrations.length && <p>Nenhuma solicitação.</p>}<Link to="/platform/onboarding">Abrir solicitação pública</Link></>}
-      {tab === "health" && <><h2>Saúde e integrações globais</h2>{health && <><p>{health.overall_status} · {date(health.checked_at)}</p><div className="platform-grid">{health.components.map((c) => <section key={c.component} className="platform-card"><h3>{c.component}</h3><p>{c.status} · {c.mode}</p><p>{c.reason_code}</p></section>)}</div></>}<button type="button" disabled={loading} onClick={() => { void refresh().catch((e: unknown) => setError(errorText(e))); }}>Atualizar diagnóstico somente leitura</button></>}
-      {tab === "queue" && <><h2>Fila global · metadados técnicos</h2><p>Reprocessamento exige autorização específica de outro ADMIN da empresa. Payloads e documentos não são exibidos.</p>{queue.map((event) => <article className="platform-card" key={event.id}><p className="platform-id">{event.id} · Empresa {event.organization_id}</p><p>{event.status} · {event.attempt_count} tentativas · {event.last_error_code ?? "Sem código de erro"}</p><button type="button" disabled={busy || !["RETRYABLE", "TERMINAL", "UNCERTAIN"].includes(event.status)} onClick={() => { void act(() => api.post("/support-requests", { organization_id: event.organization_id, event_id: event.id, reason, minutes: 30 })); }}>Solicitar autorização por 30 minutos</button></article>)}{!loading && !queue.length && <p>A fila está vazia.</p>}<h3>Autorizações de suporte</h3>{support.map((request) => <div className="platform-card" key={request.id}><p>{request.status} · {request.reason} · Expira {date(request.expires_at)}</p><p className="platform-id">Empresa {request.target_organization_id} · Evento {request.event_id}</p><button type="button" disabled={busy || request.status !== "APPROVED" || new Date(request.expires_at) <= new Date()} onClick={() => { void act(() => api.post(`/support-requests/${request.id}/execute`), false); }}>Executar reprocessamento autorizado</button></div>)}</>}
-      {tab === "audit" && <><h2>Auditoria administrativa global</h2>{audit.map((event) => <article className="platform-card" key={event.id}><strong>{event.action}</strong><p>{date(event.created_at)} · {event.reason}</p><p className="platform-id">Ator {event.actor_id ?? "Contato externo verificado"} · Alvo {event.target_id ?? "Plataforma"} · Empresa {event.target_organization_id ?? "Global"}</p></article>)}{!loading && !audit.length && <p>Nenhum evento administrativo.</p>}</>}
-      {tab === "settings" && <form className="platform-form" onSubmit={(event) => { event.preventDefault(); void act(() => api.put("/settings", { registration_open: registrationOpen, support_contact: supportContact, reason })); }}><h2>Configurações exclusivas da plataforma</h2><label><input type="checkbox" checked={registrationOpen} onChange={(e) => setRegistrationOpen(e.target.checked)} />Aceitar solicitações públicas</label><label>Contato de suporte<input type="email" required value={supportContact} onChange={(e) => setSupportContact(e.target.value)} /></label><p>Chaves, provedores e modo de testes são definidos somente pelo ambiente seguro.</p><button type="submit" className="btn-primary" disabled={busy}>Salvar configurações globais</button></form>}
-      {["organizations", "audit", "queue"].includes(tab) && <nav className="platform-actions" aria-label="Paginação"><button type="button" disabled={!offset || loading} onClick={() => setOffset(Math.max(0, offset - 100))}>Anterior</button><span>Página {offset / 100 + 1}</span><button type="button" disabled={loading || (tab === "organizations" ? organizations.length : tab === "audit" ? audit.length : queue.length) < 100} onClick={() => setOffset(offset + 100)}>Próxima</button></nav>}
-    </div>
-  </main>;
+  function reveal(issued: IssuedLink, kind: "invite" | "verify") {
+    setSelected(null);
+    const route = kind === "invite" ? "convite" : "verificar-contato";
+    setLink(`${window.location.origin}/platform/${route}#${kind}=${encodeURIComponent(issued.token)}`);
+  }
+
+  function saveCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const payload = Object.fromEntries(companyFields.map(({ key }) => [key, String(fields.get(key) ?? "").trim() || null]));
+    void act(() => company && company !== "new" ? api.put(`/organizations/${company.id}`, payload) : api.post("/organizations", payload), () => setCompany(null));
+  }
+
+  const matches = (text: string) => text.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR"));
+  const visibleCompanies = organizations.filter((org) => (!status || org.status === status) && matches([org.display_name, org.legal_name, org.cnpj, org.email].join(" ")));
+  const paginated = tab === "organizations" || tab === "audit" || tab === "queue";
+  const count = tab === "organizations" ? organizations.length : tab === "audit" ? audit.length : queue.length;
+  const feedback = error && <p role="alert" className="platform-alert">{error}</p>;
+  const closeDialog = (close: () => void) => { if (!busy) { setError(""); close(); } };
+
+  return <div className="platform-section">
+    {!company && !selected && !action && !link && feedback}
+    {notice && !link && <output className="platform-success">{notice}</output>}
+    {loading && <output className="platform-loading">Carregando dados…</output>}
+    {loadError && <div className="platform-alert" role="alert">{loadError} <button type="button" onClick={reload}>Tentar novamente</button></div>}
+    {!loading && !loadError && <>
+      {tab === "dashboard" && dashboard && <PlatformDashboard data={dashboard} />}
+      {tab === "organizations" && <>
+        <div className="platform-toolbar">
+          <label className="platform-search"><Icon name="search" size={18} /><input aria-label="Buscar empresa nesta página" placeholder="Buscar empresa nesta página" type="search" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+          <select aria-label="Filtrar por situação" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Todas as situações</option>
+            {["ACTIVE", "PENDING", "SUSPENDED", "CANCELED"].map((value) => <option key={value} value={value}>{label(value)}</option>)}
+          </select>
+          <button type="button" className="platform-primary" onClick={() => setCompany("new")}><Icon name="plus" size={18} /> Cadastrar empresa</button>
+        </div>
+        {visibleCompanies.length ? <Table title="Empresas" headings={["Empresa", "Contato", "Situação", "Ações"]}>
+          {visibleCompanies.map((org) => <tr key={org.id}>
+            <td data-label="Empresa"><CellTitle title={org.display_name} detail={org.legal_name} />{org.cnpj && <small>{org.cnpj}</small>}</td>
+            <td data-label="Contato"><CellTitle title={org.email ?? "—"} detail={org.phone} /></td>
+            <td data-label="Situação"><Status value={org.status} />{org.test_only && <small>Testes até {date(org.test_access_expires_at)}</small>}</td>
+            <td data-label="Ações"><div className="platform-actions">
+              <button type="button" onClick={() => setSelected(org)}>Acessos e convites</button>
+              <button type="button" aria-label={`Editar ${org.display_name}`} onClick={() => setCompany(org)}><Icon name="edit" size={17} /> Editar</button>
+              {org.status !== "CANCELED" && <>
+                <button type="button" onClick={() => setAction({ title: org.status === "ACTIVE" ? "Renovar período de testes" : "Ativar empresa por 7 dias de testes", run: (reason) => api.post(`/organizations/${org.id}/state`, { status: "ACTIVE", test_days: 7, reason }) })}>{org.status === "ACTIVE" ? "Renovar testes" : "Ativar testes"}</button>
+                {org.status !== "SUSPENDED" && <button type="button" className="platform-danger" onClick={() => setAction({ title: `Suspender ${org.display_name}`, run: (reason) => api.post(`/organizations/${org.id}/state`, { status: "SUSPENDED", reason }) })}>Suspender</button>}
+              </>}
+            </div></td>
+          </tr>)}
+        </Table> : <p className="platform-empty">{query || status ? "Nenhuma empresa corresponde aos filtros desta página." : "Nenhuma empresa cadastrada nesta página."}</p>}
+      </>}
+      {tab === "registrations" && (registrations.length ? <Table title="Solicitações" headings={["Empresa", "Situação", "Contato confirmado em", "Ações"]}>
+        {registrations.map((row) => <tr key={row.id}>
+          <td><CellTitle title={row.display_name} detail={row.email} /></td><td><Status value={row.status} /></td><td>{date(row.verified_at)}</td>
+          <td><div className="platform-actions">
+            {row.status === "UNVERIFIED" && <button type="button" onClick={() => setAction({ title: "Gerar link de confirmação", run: async (reason) => reveal(await api.post<IssuedLink>(`/registrations/${row.id}/verification`, { reason }), "verify") })}>Gerar link de confirmação</button>}
+            {row.status === "PENDING" && <button type="button" onClick={() => setAction({ title: "Aprovar cadastro e convidar administrador", run: async (reason) => {
+              const result = await api.post<{ invitation: IssuedLink }>(`/registrations/${row.id}/decision?approve=true`, { reason });
+              reveal(result.invitation, "invite");
+            } })}>Aprovar e convidar</button>}
+            {["UNVERIFIED", "PENDING"].includes(row.status) && <button type="button" className="platform-danger" onClick={() => setAction({ title: "Recusar solicitação", run: (reason) => api.post(`/registrations/${row.id}/decision?approve=false`, { reason }) })}>Recusar</button>}
+          </div></td>
+        </tr>)}
+      </Table> : <p className="platform-empty">Nenhuma solicitação de cadastro.</p>)}
+      {tab === "health" && health && <>
+        <div className="platform-toolbar"><Status value={health.overall_status} /><span>Verificado em {date(health.checked_at)}</span><button type="button" onClick={reload}>Atualizar diagnóstico</button></div>
+        <div className="platform-grid">{health.components.map((item) => <section key={item.component} className="platform-card">
+          <h2>{label(item.component, item.component.replaceAll("_", " "))}</h2><Status value={item.status} /><p>{label(item.mode, "Modo não identificado")}</p>{diagnostic(item.reason_code) && <p>{diagnostic(item.reason_code)}</p>}
+        </section>)}</div>
+      </>}
+      {tab === "queue" && <>
+        {queue.length ? <Table title="Eventos de processamento" headings={["Evento / Empresa", "Situação", "Tentativas", "Ações"]}>
+          {queue.map((event) => <tr key={event.id}><td><CellTitle title={event.id} detail={event.organization_id} /></td><td><Status value={event.status} /></td><td>{event.attempt_count}{event.last_error_code && <small>{diagnostic(event.last_error_code) ?? "Falha registrada"}</small>}</td>
+            <td><button type="button" disabled={!["RETRYABLE", "TERMINAL", "UNCERTAIN"].includes(event.status)} onClick={() => setAction({ title: "Solicitar autorização por 30 minutos", run: (reason) => api.post("/support-requests", { organization_id: event.organization_id, event_id: event.id, reason, minutes: 30 }) })}>Solicitar autorização</button></td>
+          </tr>)}
+        </Table> : <p className="platform-empty">A fila está vazia nesta página.</p>}
+        <h2>Autorizações de suporte</h2>
+        {support.length ? <Table title="Autorizações de suporte" headings={["Motivo / Evento", "Situação", "Validade", "Ações"]}>
+          {support.map((request) => <tr key={request.id}><td><CellTitle title={request.reason} detail={request.event_id} /><small>{request.target_organization_id}</small></td><td><Status value={request.status} /></td><td>{date(request.expires_at)}</td>
+            <td><button type="button" disabled={busy || request.status !== "APPROVED" || new Date(request.expires_at) <= new Date()} onClick={() => { void act(() => api.post(`/support-requests/${request.id}/execute`)); }}>Reprocessar evento</button></td>
+          </tr>)}
+        </Table> : <p className="platform-empty">Nenhuma autorização solicitada.</p>}
+      </>}
+      {tab === "audit" && (audit.length ? <Table title="Histórico administrativo" headings={["Atividade", "Data e hora", "Responsável", "Empresa / Alvo"]}>
+        {audit.map((event) => <tr key={event.id}>
+          <td><CellTitle title={label(event.action, "Atividade administrativa")} detail={event.reason} /></td><td>{date(event.created_at)}</td>
+          <td>{event.actor_id ?? "Contato externo"}</td><td><CellTitle title={event.target_organization_id ?? "Plataforma"} detail={event.target_id} /></td>
+        </tr>)}
+      </Table> : <p className="platform-empty">Nenhum evento administrativo nesta página.</p>)}
+      {tab === "settings" && <section className="platform-card platform-settings">
+        <h2>Contato de suporte</h2>
+        <form className="platform-form" onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          void act(() => api.put("/settings", { registration_open: false, support_contact: fields.get("support_contact"), reason: fields.get("reason") }));
+        }}>
+          <label>E-mail de suporte<input name="support_contact" type="email" required defaultValue={supportContact} /></label>
+          <Reason /><button type="submit" disabled={busy} className="platform-primary">Salvar configurações</button>
+        </form>
+      </section>}
+      {paginated && <nav className="platform-pagination" aria-label={`Paginação de ${tabs[tab].label}`}>
+        <button type="button" disabled={!offset} onClick={() => setOffset(offset - 100)}>Anterior</button>
+        <span>Página {offset / 100 + 1}</span>
+        <button type="button" disabled={count < 100} onClick={() => setOffset(offset + 100)}>Próxima</button>
+      </nav>}
+    </>}
+    {company && <Modal title={company === "new" ? "Cadastrar empresa" : "Editar empresa"} onClose={() => closeDialog(() => setCompany(null))}>
+      <form className="platform-form" onSubmit={saveCompany}>
+        {feedback}
+        <div className="platform-field-grid">{companyFields.map((field) => <label key={field.key}>{field.label}
+          <input name={field.key} type={"type" in field ? field.type : "text"} required={"required" in field}
+            maxLength={"max" in field ? field.max : field.key === "email" ? 255 : field.key === "phone" ? 20 : field.key === "cnpj" ? 18 : 160}
+            defaultValue={company === "new" ? "" : company[field.key] ?? ""} />
+        </label>)}</div>
+        <DialogButtons busy={busy} submit="Salvar empresa" onClose={() => setCompany(null)} />
+      </form>
+    </Modal>}
+    {selected && <OrganizationAccess key={selected.id} organization={selected} busy={busy} feedback={feedback}
+      onClose={() => closeDialog(() => setSelected(null))} onIssue={(operation) => { void act(async () => reveal(await operation(), "invite"), undefined, false); }}
+      onChange={(operation, complete) => { void act(operation, complete, false); }} />}
+    {action && <Modal title={action.title} onClose={() => closeDialog(() => setAction(null))}>
+      <form className="platform-form" onSubmit={(event) => {
+        event.preventDefault();
+        const reason = String(new FormData(event.currentTarget).get("reason") ?? "").trim();
+        if (reason.length < 8) { setError("Informe uma justificativa de pelo menos 8 caracteres."); return; }
+        void act(() => action.run(reason), () => setAction(null));
+      }}>
+        {feedback}<Reason /><DialogButtons busy={busy} submit="Confirmar" onClose={() => setAction(null)} />
+      </form>
+    </Modal>}
+    {link && <Modal title="Link privado de uso único" subtitle="Envie o link ao destinatário por um canal privado." onClose={() => closeDialog(() => setLink(""))}>
+      <div className="platform-form">
+        {feedback}<label>Link de uso único<input readOnly value={link} onFocus={(e) => e.currentTarget.select()} /></label>
+        <div className="platform-actions">
+          <button type="button" className="platform-primary" onClick={() => {
+            if (!navigator.clipboard) { setError("Selecione e copie o link manualmente."); return; }
+            void navigator.clipboard.writeText(link).then(() => setNotice("Link copiado.")).catch(() => setError("Selecione e copie o link manualmente."));
+          }}>Copiar link</button>
+          <button type="button" onClick={() => setLink("")}>Ocultar link</button>
+        </div>
+        {notice === "Link copiado." && <output>Link copiado.</output>}
+      </div>
+    </Modal>}
+  </div>;
 }
 
-function PlatformLogin({ onLogin }: { readonly onLogin: (user: PlatformOwner) => void }) {
-  const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [code, setCode] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  return <div className="login-page"><BrandPanel /><main className="login-formside"><form className="platform-form" onSubmit={(event) => { event.preventDefault(); setBusy(true); setError(""); void api.post<PlatformOwner>("/session", { email, password, code }).then((user) => { setPassword(""); setCode(""); onLogin(user); }).catch((e: unknown) => setError(errorText(e))).finally(() => setBusy(false)); }}><h1>Administração LoadX</h1><p>Acesso exclusivo do proprietário global. MFA obrigatório em cada login.</p>{error && <p role="alert">{error}</p>}<label>Email da identidade existente<input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label><label>Senha<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label><label>Código MFA ou de recuperação<input autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} /></label><button type="submit" className="btn-primary" disabled={busy}>{busy ? "Verificando…" : "Entrar no painel global"}</button><Link to="/login">Entrar na operação da empresa</Link><Link to="/platform/onboarding">Solicitar cadastro de empresa</Link></form></main></div>;
+function DialogButtons({ busy, submit, onClose }: { readonly busy: boolean; readonly submit: string; readonly onClose: () => void }) {
+  return <div className="platform-actions platform-dialog-footer">
+    <button type="button" disabled={busy} onClick={onClose}>Cancelar</button>
+    <button type="submit" disabled={busy} className="platform-primary">{busy ? "Salvando…" : submit}</button>
+  </div>;
+}
+
+function OrganizationAccess({ organization, busy, feedback, onClose, onIssue, onChange }: {
+  readonly organization: Organization;
+  readonly busy: boolean;
+  readonly feedback: ReactNode;
+  readonly onClose: () => void;
+  readonly onIssue: (operation: () => Promise<IssuedLink>) => void;
+  readonly onChange: (operation: () => Promise<unknown>, complete: () => void) => void;
+}) {
+  const [members, setMembers] = useState<Member[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
+  const id = organization.id;
+  const reload = useCallback(() => setRevision((value) => value + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setLoadError("");
+    void Promise.all([api.get<Member[]>(`/organizations/${id}/memberships`, signal), api.get<Invitation[]>(`/organizations/${id}/invitations`, signal)])
+      .then(([currentMembers, currentInvitations]) => { if (!signal.aborted) { setMembers(currentMembers); setInvitations(currentInvitations); } })
+      .catch((failure: unknown) => { if (!signal.aborted) setLoadError(errorText(failure)); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [id, revision]);
+
+  function change(operation: (value: string) => Promise<unknown>) {
+    const value = reason.trim();
+    if (value.length < 8) { setReasonError("Informe uma justificativa de pelo menos 8 caracteres."); return; }
+    setReasonError("");
+    onChange(() => operation(value), reload);
+  }
+
+  return <Modal title="Acessos e convites" subtitle={organization.display_name} onClose={onClose}>
+    {feedback}
+    {loadError && <div className="platform-alert" role="alert">{loadError} <button type="button" onClick={reload}>Tentar novamente</button></div>}
+    <form className="platform-form" onSubmit={(event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      if (reason.trim().length < 8) { setReasonError("Informe uma justificativa de pelo menos 8 caracteres."); return; }
+      setReasonError("");
+      onIssue(() => api.post<IssuedLink>(`/organizations/${id}/invitations`, { email: fields.get("email"), role: fields.get("role"), reason: reason.trim() }));
+    }}>
+      <h3>Novo convite</h3>
+      <div className="platform-field-grid">
+        <label>E-mail do destinatário<input name="email" type="email" required maxLength={255} /></label>
+        <label>Perfil de acesso<select name="role" defaultValue="ADMIN">{inviteRoles.map((role) => <option value={role} key={role}>{label(role)}</option>)}</select></label>
+      </div>
+      <label>Justificativa para convites e alterações<input minLength={8} maxLength={255} required value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      {reasonError && <p role="alert" className="platform-alert">{reasonError}</p>}
+      <button type="submit" className="platform-primary" disabled={busy || organization.status === "CANCELED"}>{busy ? "Salvando…" : "Emitir convite"}</button>
+    </form>
+    {loading && <output className="platform-loading">Carregando vínculos e convites…</output>}
+    {!loading && !loadError && <>
+      <h3>Vínculos de acesso</h3>
+      {members.length ? <Table title="Vínculos de acesso" headings={["Pessoa", "Situação", "Perfil e ações"]}>
+        {members.map((member) => {
+          const update = (role: string, status: string) => change((value) => api.patch(`/organizations/${id}/memberships/${member.id}`, { role, status, reason: value }));
+          return <tr key={member.id}><td><CellTitle title={member.name} detail={member.email} /></td><td><Status value={member.status} /></td><td><div className="platform-actions">
+            <select aria-label={`Perfil de ${member.name}`} value={member.role} disabled={busy} onChange={(e) => update(e.target.value, member.status)}>
+              {(inviteRoles.includes(member.role) ? inviteRoles : [...inviteRoles, member.role]).map((role) => <option value={role} key={role}>{label(role)}</option>)}
+            </select>
+            <button type="button" disabled={busy} onClick={() => update(member.role, member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE")}>{member.status === "ACTIVE" ? "Suspender" : "Reativar"}</button>
+            <button type="button" className="platform-danger" disabled={busy || member.status === "REMOVED"} onClick={() => update(member.role, "REMOVED")}>Remover</button>
+          </div></td></tr>;
+        })}
+      </Table> : <p className="platform-empty">Nenhum vínculo de acesso.</p>}
+      <h3>Convites emitidos</h3>
+      {invitations.length ? <Table title="Convites emitidos" headings={["Destinatário", "Situação", "Validade", "Ações"]}>
+        {invitations.map((item) => {
+          const expired = new Date(item.expires_at) <= new Date();
+          return <tr key={item.id}><td><CellTitle title={item.email_normalized} detail={label(item.role)} /></td>
+            <td>{item.accepted_at ? "Aceito" : item.revoked_at ? "Revogado" : expired ? "Expirado" : "Aguardando aceite"}</td><td>{date(item.expires_at)}</td>
+            <td>{!item.accepted_at && !item.revoked_at && !expired && <button type="button" className="platform-danger" disabled={busy} onClick={() => change((value) => api.post(`/invitations/${item.id}/revoke`, { reason: value }))}>Revogar</button>}</td>
+          </tr>;
+        })}
+      </Table> : <p className="platform-empty">Nenhum convite emitido.</p>}
+    </>}
+    <div className="platform-dialog-footer"><button type="button" disabled={busy} onClick={onClose}>Fechar</button></div>
+  </Modal>;
 }

@@ -16,7 +16,7 @@ from app.modules.organizations.models import (
     OrganizationMembership,
 )
 from app.modules.platform.auth import fingerprint
-from app.modules.platform.models import RegistrationRequest, SupportAuthorization
+from app.modules.platform.models import SupportAuthorization
 from app.modules.platform.repository import (
     ORGANIZATION_FIELDS,
     PlatformRepository,
@@ -29,7 +29,6 @@ from app.modules.platform.schemas import (
     OrganizationState,
     OrganizationWrite,
     PlatformSettingsWrite,
-    RegistrationWrite,
     SupportWrite,
 )
 from app.modules.users.service import UserService
@@ -269,24 +268,6 @@ class PlatformService:
         self.db.commit()
         return {"id": row.id, "status": row.status, "role": row.role}
 
-    def submit_registration(self, data: RegistrationWrite, client_ip: str) -> dict:
-        throttle = LoginThrottleService(self.db)
-        throttle.ensure_login_allowed("registration:" + client_ip, client_ip)
-        if self.repo.settings().get("registration_open") != "true":
-            raise ApiError(
-                409, "REGISTRATION_CLOSED", "Solicitações temporariamente fechadas."
-            )
-        throttle.record_failed_login("registration:" + client_ip, client_ip)
-        self.repo.add(
-            RegistrationRequest(
-                **data.model_dump(exclude={"email"}), email=data.email.lower()
-            )
-        )
-        self.db.commit()
-        return {
-            "message": "Solicitação recebida. Aguarde contato para verificar sua titularidade."
-        }
-
     def issue_verification(
         self, identity: uuid.UUID, actor_id: uuid.UUID, reason: str
     ) -> dict:
@@ -380,9 +361,7 @@ class PlatformService:
         return result
 
     def update_settings(self, data: PlatformSettingsWrite, actor_id: uuid.UUID) -> dict:
-        self.repo.put_setting(
-            "registration_open", "true" if data.registration_open else "false"
-        )
+        self.repo.put_setting("registration_open", "false")
         self.repo.put_setting("support_contact", data.support_contact.lower())
         self.repo.audit(actor_id, "PLATFORM_SETTINGS_UPDATED", None, data.reason)
         self.db.commit()

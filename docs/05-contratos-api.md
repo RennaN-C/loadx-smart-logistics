@@ -1747,6 +1747,18 @@ clientes/motoristas ativos e pedidos. Nenhum endpoint de escrita foi introduzido
 
 ### Controle global candidato — 0061
 
-CONFIRMADO: `/api/v1/platform/*` é separado da autoridade operacional, exceto `/platform/public/*` (solicitação, verificação e aceite com tokens). Login `/platform/session` exige senha e MFA do singleton e usa cookie próprio; mutações exigem CSRF próprio. Empresa pendente → convite aceito → ativação de testes explícita (até 30 dias). Não materializa licenças. `/platform/health`, `/platform/queue` e `/platform/audit` expõem apenas diagnóstico, metadados e ações administrativas globais, sem payload operacional.
+CONFIRMADO: `/api/v1/platform/*` é separado da autoridade operacional, com verificação de contatos pendentes e aceite de convites em `/platform/public/*` mediante link de uso único. Login `/platform/session` exige senha e MFA do singleton e usa cookie próprio; mutações exigem CSRF próprio. Empresa pendente → convite aceito → ativação de testes explícita (até 30 dias). Não materializa licenças. `/platform/health`, `/platform/queue` e `/platform/audit` expõem apenas diagnóstico, metadados e ações administrativas globais, sem payload operacional.
 
 CONFIRMADO: `/audit`, `/integration-health` e `/outbox-events` antigos recusam acesso técnico. `/record-history` exige `entity_type` e `entity_id`, valida a existência na organização selecionada e preserva o RBAC contextual anterior (`loadx.audit.read` agora identifica somente histórico de registro). Histórico institucional e de acessos exige ADMIN local. Timeline de viagens permanece inalterada. `/support-authorizations` permite somente ADMIN local consultar e decidir solicitações da própria organização; retry técnico exige aprovação independente vigente, uso único e auditoria global/operacional na mesma transação.
+
+
+O cadastro de empresas e a emissão de convites exigem a sessão de proprietário
+em `/platform`. As rotas anteriores de cadastro público e de emissão na
+operação retornam, respectivamente, `409 REGISTRATION_CLOSED` e
+`403 INVITATION_PLATFORM_ONLY` para requisições válidas. O status público sempre
+informa cadastro fechado. A consulta e a revogação de convites por administradores
+da empresa continuam limitadas à organização ativa.
+
+A administração entrega o link de aceite na página `/platform/convite`. O token
+vai no fragmento e é retirado do endereço após leitura. Links já emitidos em
+`/platform/onboarding` continuam válidos até o vencimento, revogação ou uso.

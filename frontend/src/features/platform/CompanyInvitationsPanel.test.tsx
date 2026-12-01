@@ -6,17 +6,15 @@ import { SupportApprovalsPanel } from "./SupportApprovalsPanel";
 vi.mock("../../services/api", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(api.get).mockResolvedValue({ data: [] }); });
 
-it("emite e oculta convite contextual sem aceitar organização pelo payload", async () => {
-  vi.mocked(api.post).mockResolvedValue({ data: { token: "transient-test-token-only", expires_at: "2126-01-01" } });
+it("consulta e revoga convites da empresa sem oferecer emissão", async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [{ id: "invite-a", email_normalized: "ficticio@example.test", role: "CHECKER", expires_at: "2126-01-01" }] });
+  vi.mocked(api.post).mockResolvedValue({ data: {} });
   render(<CompanyInvitationsPanel />);
-  fireEvent.change(screen.getByLabelText("Email a convidar"), { target: { value: "ficticio@example.test" } });
-  fireEvent.change(screen.getByLabelText("Justificativa do convite ou revogação"), { target: { value: "Convite autorizado para testes" } });
-  fireEvent.click(screen.getByRole("button", { name: "Emitir convite para esta empresa" }));
-  const link = await screen.findByLabelText("Link privado de uso único");
-  expect((link as HTMLInputElement).value).toContain("#invite=transient-test-token-only");
-  expect(api.post).toHaveBeenCalledWith("/organization-invitations", { email: "ficticio@example.test", role: "CHECKER", reason: "Convite autorizado para testes" });
-  fireEvent.click(screen.getByRole("button", { name: "Ocultar convite" }));
-  expect(screen.queryByLabelText("Link privado de uso único")).not.toBeInTheDocument();
+  const revoke = await screen.findByRole("button", { name: "Revogar convite de ficticio@example.test" });
+  expect(screen.queryByRole("button", { name: /Emitir/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Justificativa para revogação"), { target: { value: "Revogação autorizada para testes" } });
+  fireEvent.click(revoke);
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith("/organization-invitations/invite-a/revoke", { reason: "Revogação autorizada para testes" }));
 });
 
 it("o ADMIN autoriza somente o pedido específico e pode revogá-lo", async () => {

@@ -1,4 +1,5 @@
 import axios from "axios";
+import { ApiError } from "../../types/api";
 import { toApiError } from "../../services/api";
 
 // Independent CSRF memory and cookie. A platform 401 never alters tenant state.
@@ -11,11 +12,16 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use((response) => {
   if (typeof response.headers["x-csrf-token"] === "string") csrf = response.headers["x-csrf-token"];
   return response;
-}, (error: unknown) => Promise.reject(toApiError(error)));
+}, (error: unknown) => {
+  if (axios.isAxiosError(error) && ["ECONNABORTED", "ETIMEDOUT"].includes(error.code ?? "")) {
+    return Promise.reject(new ApiError("PLATFORM_TIMEOUT", "O servidor demorou para responder. Tente novamente em instantes."));
+  }
+  return Promise.reject(toApiError(error));
+});
 
 export const platformApi = {
-  get: async <T>(path: string, signal?: AbortSignal): Promise<T> => (await client.get<T>(path, { signal })).data,
-  post: async <T>(path: string, data: unknown = {}): Promise<T> => (await client.post<T>(path, data)).data,
+  get: async <T>(path: string, signal?: AbortSignal): Promise<T> => (await client.get<T>(path, { signal, ...(path === "/me" && { timeout: 5000 }) })).data,
+  post: async <T>(path: string, data: unknown = {}): Promise<T> => (await client.post<T>(path, data, path === "/session" ? { timeout: 30000 } : undefined)).data,
   put: async <T>(path: string, data: unknown): Promise<T> => (await client.put<T>(path, data)).data,
   patch: async <T>(path: string, data: unknown): Promise<T> => (await client.patch<T>(path, data)).data,
   logout: async () => { await client.delete("/session"); csrf = undefined; },

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 
 import { AuthProvider } from "../features/auth/components/AuthProvider";
 import { RequireAuth } from "../features/auth/components/RequireAuth";
@@ -31,10 +31,12 @@ import { AppLayout } from "./AppLayout";
 export function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route path="/platform/onboarding" element={<PlatformOnboardingPage />} />
-          <Route path="/platform/*" element={<PlatformPage />} />
+      <Routes>
+        <Route path="/platform/convite" element={<PlatformOnboardingPage />} />
+        <Route path="/platform/verificar-contato" element={<PlatformOnboardingPage verification />} />
+        <Route path="/platform/onboarding" element={<PlatformOnboardingPage />} />
+        <Route path="/platform/*" element={<PlatformPage />} />
+        <Route element={<AuthProvider><Outlet /></AuthProvider>}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/select-organization" element={<OrganizationSelectionPage />} />
           <Route path="/password-recovery" element={<PasswordRecoveryPage />} />
@@ -75,8 +77,8 @@ export function App() {
               />
             </Route>
           </Route>
-        </Routes>
-      </AuthProvider>
+        </Route>
+      </Routes>
     </BrowserRouter>
   );
 }
