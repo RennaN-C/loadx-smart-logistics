@@ -23,6 +23,7 @@ from app.modules.platform.schemas import PlatformLogin
 from app.modules.users.models import User
 
 COOKIE = "loadx_platform_session"
+THROTTLE_PREFIX = "control:"
 platform_cookie_scheme = APIKeyCookie(
     name=COOKIE, scheme_name="PlatformSessionCookie", auto_error=False
 )
@@ -63,7 +64,7 @@ class PlatformAuthService:
         if not self.repo.owner(user.id):
             self.db.rollback()
             identity.throttle.record_failed_login(
-                "control:" + data.email.lower(), "control:" + client_ip
+                THROTTLE_PREFIX + data.email.lower(), THROTTLE_PREFIX + client_ip
             )
             emit_security_event(
                 SecurityEvent.LOGIN_FAILED,
@@ -91,7 +92,7 @@ class PlatformAuthService:
         self.db.commit()
         identity.emit_committed_security_events()
         identity.throttle.reset_after_success(
-            "control:" + data.email.lower(), "control:" + client_ip
+            THROTTLE_PREFIX + data.email.lower(), THROTTLE_PREFIX + client_ip
         )
         return user, token
 

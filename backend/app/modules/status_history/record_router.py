@@ -23,7 +23,6 @@ router = APIRouter(prefix="/record-history", tags=["record-history"])
 
 @router.get(
     "",
-    response_model=PageResponse[AuditEntryRead],
     responses=openapi_error_responses(401, 403, 404, 422),
 )
 def record_history(
