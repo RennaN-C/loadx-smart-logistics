@@ -1,6 +1,5 @@
 import type { IconName } from "../../../components/Icon";
 import { hasPermission, type PermissionSubject } from "../../auth/permissions";
-import type { Role } from "../../auth/types";
 import type { SearchCategory, SearchResult } from "../api/searchApi";
 
 export const CATEGORIES: Record<SearchCategory, { label: string; icon: IconName; path: string }> = {
@@ -9,23 +8,27 @@ export const CATEGORIES: Record<SearchCategory, { label: string; icon: IconName;
   truck: { label: "Caminhões", icon: "truck", path: "/trucks?" },
   driver: { label: "Motoristas", icon: "users", path: "/contacts?" },
   trip: { label: "Viagens", icon: "truck", path: "/trips/" },
+  product: { label: "Produtos", icon: "package", path: "/products?" },
 };
 
 const ALL_CATEGORIES = Object.keys(CATEGORIES);
-const ALLOWED_CATEGORIES: Record<Role, readonly string[]> = {
-  ADMIN: ALL_CATEGORIES,
-  LOGISTICS_MANAGER: ALL_CATEGORIES,
-  CHECKER: ["order", "truck"],
-  DRIVER: ["trip"],
-  CUSTOM: [],
+const READ_PERMISSION: Record<SearchCategory, string> = {
+  order: "loadx.orders.read",
+  customer: "loadx.customers.read",
+  truck: "loadx.trucks.read",
+  driver: "loadx.drivers.read",
+  trip: "loadx.trips.read",
+  product: "loadx.products.read",
 };
 
 /** Defesa de apresentação; não substitui o RBAC e o escopo de vínculo da API. */
 export function visibleResults(items: SearchResult[], user: PermissionSubject) {
-  const role = typeof user === "string" ? user : user?.role;
-  let allowed = role ? ALLOWED_CATEGORIES[role] : [];
-  if (role === "CUSTOM") allowed = ALL_CATEGORIES.filter((category) => hasPermission(user, `loadx.${({ order: "orders", customer: "customers", truck: "trucks", driver: "drivers", trip: "trips" } as Record<string, string>)[category]}.read`));
-  return items.filter((item) => allowed.includes(item.category) && item.href.startsWith(CATEGORIES[item.category].path))
+  return items.filter((item) => {
+    const metadata = CATEGORIES[item.category];
+    if (!metadata || !item.href.startsWith(metadata.path)) return false;
+    return hasPermission(user, READ_PERMISSION[item.category]) ||
+      (item.category === "trip" && hasPermission(user, "loadx.trips.own"));
+  })
     .sort((a, b) => ALL_CATEGORIES.indexOf(a.category) - ALL_CATEGORIES.indexOf(b.category));
 }
 
