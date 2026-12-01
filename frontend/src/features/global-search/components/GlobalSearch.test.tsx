@@ -79,6 +79,37 @@ describe("OC107 busca global", () => {
     fireEvent.click(screen.getByRole("option", { name: "CX-50 · Caixa" }));
     expect(screen.getByText("/products?search=CX-50")).toBeInTheDocument();
   });
+  it("exibe e abre as novas categorias operacionais", async () => {
+    const records: SearchResult[] = [
+      { category: "planning", id: "p", title: "Plano p", href: "/planning/p" },
+      { category: "loading", id: "l", title: "Carregamento l", href: "/loading/l" },
+      { category: "delivery", id: "d", title: "Entrega d", href: "/deliveries?delivery=d" },
+      { category: "occurrence", id: "o", title: "Ocorrência o", href: "/occurrences/o" },
+    ];
+    vi.mocked(searchRecords).mockResolvedValueOnce(records);
+    const input = show(); await type(input);
+    for (const name of ["Planejamentos", "Carregamentos", "Entregas", "Ocorrências"]) {
+      expect(screen.getByRole("group", { name })).toBeVisible();
+    }
+    fireEvent.click(screen.getByRole("option", { name: "Ocorrência o" }));
+    expect(screen.getByText("/occurrences/o")).toBeInTheDocument();
+  });
+  it("aborta e apaga resultados quando muda a organização ativa", async () => {
+    const user = { id: "u1", name: "Pessoa", email: "p@example.test", role: "ADMIN" as const, active: true, createdAt: "2026-01-01" };
+    vi.mocked(useAuth).mockReturnValue({ user, activeOrganizationId: "a" } as ReturnType<typeof useAuth>);
+    let resolveOld!: (items: SearchResult[]) => void;
+    vi.mocked(searchRecords).mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    const { rerender } = render(<MemoryRouter><GlobalSearch /></MemoryRouter>);
+    const input = screen.getByRole("combobox", { name: "Busca global" });
+    await type(input);
+    const signal = vi.mocked(searchRecords).mock.calls[0][1];
+    vi.mocked(useAuth).mockReturnValue({ user, activeOrganizationId: "b" } as ReturnType<typeof useAuth>);
+    rerender(<MemoryRouter><GlobalSearch /></MemoryRouter>);
+    expect(signal.aborted).toBe(true);
+    expect(screen.getByRole("combobox", { name: "Busca global" })).toHaveValue("");
+    await act(async () => { resolveOld(RESULTS); });
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
   it("descarta destinos externos e fecha ao sair do campo", async () => {
     vi.mocked(searchRecords).mockResolvedValue([{ ...RESULTS[0], href: "//external.test" }, { ...RESULTS[2], href: "/\\external.test" }]);
     const input = show(); await type(input); expect(screen.queryByRole("option")).not.toBeInTheDocument();
