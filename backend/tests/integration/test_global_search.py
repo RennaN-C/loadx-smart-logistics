@@ -216,7 +216,9 @@ def test_openapi_search_contract():
 
 
 @pytest.mark.parametrize("role", ["ADMIN", "LOGISTICS_MANAGER", "CHECKER"])
-def test_active_product_search_by_code_and_name(client, session_factory, collection, role):
+def test_active_product_search_by_code_and_name(
+    client, session_factory, collection, role
+):
     headers = headers_for(session_factory, role)
     for term in ("code-23", "São Luís"):
         rows = [
@@ -280,12 +282,19 @@ def test_operational_search_destinations_and_driver_scope(client, session_factor
             category in {"delivery", "occurrence"}
         )
 
-    assert client.get(
-        f"/api/v1/occurrences/{occurrence_id}", headers=scenario.driver_headers
-    ).status_code == 200
-    assert client.get(
-        f"/api/v1/occurrences/{occurrence_id}", headers=scenario.other_driver_headers
-    ).status_code == 404
+    assert (
+        client.get(
+            f"/api/v1/occurrences/{occurrence_id}", headers=scenario.driver_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/api/v1/occurrences/{occurrence_id}",
+            headers=scenario.other_driver_headers,
+        ).status_code
+        == 404
+    )
     deliveries = client.get(
         "/api/v1/deliveries",
         headers=scenario.manager_headers,
@@ -305,9 +314,10 @@ def test_operational_search_destinations_and_driver_scope(client, session_factor
         bind_organization(db, organization_id)
         actor = User(role="ADMIN", active=True)
         for _, identity, _ in cases:
-            assert GlobalSearchService(db).search(
-                identity, 5, current_user=actor
-            ).results == []
+            assert (
+                GlobalSearchService(db).search(identity, 5, current_user=actor).results
+                == []
+            )
 
 
 def test_product_search_is_scoped_to_bound_organization(session_factory, collection):
