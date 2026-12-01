@@ -41,7 +41,9 @@ class LoadingRepository:
             filters.append(
                 or_(
                     cast(LoadingSession.id, String).ilike(pattern, escape="\\"),
-                    cast(LoadingSession.load_plan_id, String).ilike(pattern, escape="\\"),
+                    cast(LoadingSession.load_plan_id, String).ilike(
+                        pattern, escape="\\"
+                    ),
                 )
             )
         total = (
