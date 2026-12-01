@@ -524,18 +524,24 @@ def test_upgrade_backfill_preserves_oc84_and_oc103_without_sending(
     from tests.integration.conftest import _required_test_database_url, _run_alembic
 
     s, _, notification = queued
+    recipient_snapshot = (
+        select(
+            NotificationRecipient.notification_id,
+            NotificationRecipient.user_id,
+            NotificationRecipient.organization_id,
+            NotificationRecipient.created_at,
+            NotificationRecipient.read_at,
+        )
+        .where(NotificationRecipient.notification_id == notification)
+        .order_by(NotificationRecipient.user_id)
+    )
     with s.factory() as db:
         repository = OperationalNotificationRepository(db)
         repository.claim(notification)
         if legacy != "ATTEMPT_CLAIMED":
             repository.complete(notification, legacy)
-        recipients = list(
-            db.scalars(
-                select(NotificationRecipient.user_id).where(
-                    NotificationRecipient.notification_id == notification
-                )
-            )
-        )
+        recipients = db.execute(recipient_snapshot).all()
+        assert recipients
         clear_outbox_fixture(db)
         db.commit()
     _run_alembic(_required_test_database_url(), "downgrade", "20261020_0026")
@@ -551,16 +557,7 @@ def test_upgrade_backfill_preserves_oc84_and_oc103_without_sending(
         )
         assert attempt.origin == "LEGACY"
         assert db.get(OperationalNotification, notification).mock_status == legacy
-        assert (
-            list(
-                db.scalars(
-                    select(NotificationRecipient.user_id).where(
-                        NotificationRecipient.notification_id == notification
-                    )
-                )
-            )
-            == recipients
-        )
+        assert db.execute(recipient_snapshot).all() == recipients
 
 
 def test_pagination_is_deterministic_empty_pages_keep_totals(queued):
