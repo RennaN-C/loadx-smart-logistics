@@ -57,9 +57,7 @@ class References:
     resources: Mapping[tuple[str, UUID], UUID | None]
     memberships: frozenset[tuple[UUID, UUID]]
     # Approved, independently resolved targets for each expected projection.
-    audit_targets: Mapping[
-        tuple[UUID, str, UUID | None, str], tuple[str, UUID]
-    ]
+    audit_targets: Mapping[tuple[UUID, str, UUID | None, str], tuple[str, UUID]]
 
 
 @dataclass(frozen=True)
