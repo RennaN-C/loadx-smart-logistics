@@ -73,6 +73,12 @@ describe("OC107 busca global", () => {
     expect(screen.getAllByRole("option")).toHaveLength(count);
     if (role === "CHECKER" || role === "DRIVER") expect(screen.queryByText("Cliente fictício")).not.toBeInTheDocument();
   });
+  it.each<Role>(["ADMIN", "LOGISTICS_MANAGER", "CHECKER"])("abre produto com permissão %s", async (role) => {
+    vi.mocked(searchRecords).mockResolvedValueOnce([{ category: "product", id: "p1", title: "CX-50 · Caixa", href: "/products?search=CX-50" }]);
+    const input = show(role); await type(input, "CX-50");
+    fireEvent.click(screen.getByRole("option", { name: "CX-50 · Caixa" }));
+    expect(screen.getByText("/products?search=CX-50")).toBeInTheDocument();
+  });
   it("descarta destinos externos e fecha ao sair do campo", async () => {
     vi.mocked(searchRecords).mockResolvedValue([{ ...RESULTS[0], href: "//external.test" }, { ...RESULTS[2], href: "/\\external.test" }]);
     const input = show(); await type(input); expect(screen.queryByRole("option")).not.toBeInTheDocument();
