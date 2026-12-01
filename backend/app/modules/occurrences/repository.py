@@ -44,8 +44,9 @@ class OccurrenceRepository:
             statement = statement.where(Occurrence.trip_id.in_(trip_ids))
         return list(
             self.db.scalars(
-                statement.order_by(Occurrence.created_at.desc(), Occurrence.id.desc())
-                .limit(limit)
+                statement.order_by(
+                    Occurrence.created_at.desc(), Occurrence.id.desc()
+                ).limit(limit)
             )
         )
 
