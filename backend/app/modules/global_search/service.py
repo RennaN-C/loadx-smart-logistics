@@ -9,6 +9,7 @@ from app.modules.deliveries.service import TripService
 from app.modules.drivers.service import DriverService
 from app.modules.global_search.schemas import SearchResponse, SearchResult
 from app.modules.orders.service import OrderService
+from app.modules.products.service import ProductService
 from app.modules.trucks.service import TruckService
 from app.modules.users.models import User
 
@@ -73,6 +74,19 @@ class GlobalSearchService:
                     href=f"/contacts?tab=drivers&{query}",
                 )
                 for item in drivers.items
+            )
+        if has_permission(current_user, Permission.PRODUCTS_READ):
+            products = ProductService(self.db).list_products(
+                page, active=True, search=term
+            )
+            results.extend(
+                SearchResult(
+                    category="product",
+                    id=item.id,
+                    title=f"{item.code} · {item.name}",
+                    href=f"/products?{urlencode({'search': item.code})}",
+                )
+                for item in products.items
             )
         if has_permission(current_user, Permission.TRIPS_READ) or has_permission(
             current_user, Permission.TRIPS_OWN
