@@ -8,6 +8,8 @@ from app.modules.customers.service import CustomerService
 from app.modules.deliveries.service import TripService
 from app.modules.drivers.service import DriverService
 from app.modules.global_search.schemas import SearchResponse, SearchResult
+from app.modules.load_planning.service import LoadPlanningService
+from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.orders.service import OrderService
 from app.modules.products.service import ProductService
 from app.modules.trucks.service import TruckService
@@ -102,5 +104,29 @@ class GlobalSearchService:
                     href=f"/trips/{item.trip.id}",
                 )
                 for item in trips.items
+            )
+        if has_permission(current_user, Permission.PLANNING_READ):
+            plans = LoadPlanningService(self.db).list_load_plans(
+                page, requester_role=current_user.role, search=term
+            )
+            results.extend(
+                SearchResult(
+                    category="planning",
+                    id=item.id,
+                    title=f"Plano {item.id} · {item.truck_plate}",
+                    href=f"/planning/{item.id}",
+                )
+                for item in plans.items
+            )
+        if has_permission(current_user, Permission.LOADING_READ):
+            sessions = LoadingReferenceService(self.db).list_sessions(page, search=term)
+            results.extend(
+                SearchResult(
+                    category="loading",
+                    id=item.id,
+                    title=f"Carregamento {item.id}",
+                    href=f"/loading/{item.id}",
+                )
+                for item in sessions.items
             )
         return SearchResponse(results=results)
