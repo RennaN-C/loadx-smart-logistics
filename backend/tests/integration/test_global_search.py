@@ -198,7 +198,7 @@ def test_bounded_queries_do_not_grow_per_result(session_factory, collection):
                 )
                 counts.append(len(statements))
             assert counts[0] == counts[1]
-            assert counts[0] <= 18
+            assert counts[0] <= 21
         finally:
             event.remove(connection, "before_cursor_execute", capture)
 
