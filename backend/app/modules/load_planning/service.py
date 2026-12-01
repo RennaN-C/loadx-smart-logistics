@@ -174,6 +174,7 @@ class LoadPlanningService:
         truck_id: uuid.UUID | None = None,
         include_operations: bool = False,
         operation_scope: str = "all",
+        search: str | None = None,
     ) -> PageResult[LoadPlanSummary]:
         # Apply the same object-level restriction as the detail BEFORE pagination.
         if requester_role == "CHECKER":
@@ -187,6 +188,7 @@ class LoadPlanningService:
             include_operations=include_operations,
             operation_scope=operation_scope,
             hide_inactive=requester_role == "CHECKER",
+            search=search,
         )
 
     def get_distribution_state_for_plan(
