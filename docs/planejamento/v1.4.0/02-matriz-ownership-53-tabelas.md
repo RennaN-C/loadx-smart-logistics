@@ -164,3 +164,23 @@ Essas decisões foram baseadas nos models, services, routers, schemas e migratio
 ## 8. Fora do escopo desta matriz
 
 Não implementa organization_id, não cria migration, não altera RBAC, não habilita RLS, não cria onboarding/seletor, não executa banco remoto e não realiza merge, deploy ou release. É o contrato de ownership para orientar a implementação incremental da Issue #441.
+
+## Revisão G09 após 0061 — 01/12/2026 (#516)
+
+A classificação da linha 44 permanece o contrato de referência, não uma
+asserção de que a migração integral foi aplicada. A revisão 0059 mantém os
+UUIDs originais e atribui os eventos anteriores ao tenant legado; 0060 amplia
+o alvo institucional; 0061 cria `platform_audit_events` independente e
+append-only, com ação/alvo/motivo em vez de `changed_fields`. Não há
+`source_event_id` nas duas tabelas. A trilha organizacional ainda permite
+UPDATE/DELETE por SQL privilegiado; a ausência de rotas de mutação não equivale
+à imutabilidade. A 0053 adicionou `storage_key`, preservando UUIDs de objetos
+legados. O verificador offline passa a exigir destinos aprovados e chave
+física preservada, sem realizar classificação automática nem consultar dados.
+
+Não copiar eventos mistos para a trilha global inferindo vínculo pelo ator
+ou pelo estado atual da membership. Antes de uma migration aditiva, definir
+como preservar o evento-fonte e seus campos, resolver destinos comprováveis,
+tratar ambiguidades sem perda e provar imutabilidade e autorização nas duas
+trilhas. O contrato atual de histórico HTTP deve ser considerado. Não alterar
+0053/0059/0060/0061 ou o ambiente remoto. A #516 permanece aberta.

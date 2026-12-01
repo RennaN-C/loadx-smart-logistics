@@ -177,3 +177,14 @@ Inventário, exemplo sintético, critérios restantes e dependências G07/G08/G1
 [preparação G09](../../docs/planejamento/v1.4.0/04-preflight-g09-reconciliacao-offline.md).
 
 **Situação atual:** ferramenta preparatória recuperada da PR #490; não representa prova de reconciliação do schema 0061. A classificação e os manifests reais ainda exigem revisão independente.
+
+## G09 — evolução do verificador (#516)
+
+O manifesto de referências exige também `audit_targets`, com destinos e tipos
+de evento aprovados independentemente por origem, escopo, organização e tipo de
+entidade. A simples existência de outra membership na mesma organização não é
+prova de que seja o alvo original. Anexos devem informar a chave física após a
+0053; a chave antiga implícita era o UUID do anexo. O verificador rejeita
+substituição de chave, duplicidade e alterações de metadados. Nenhum manifesto
+real foi consultado. O mapeamento histórico e a proteção append-only da trilha
+organizacional ainda exigem implementação e homologação próprias na #516.

@@ -41,6 +41,8 @@ class AttachmentRecord:
     id: UUID
     # All existing columns except id, including the four nullable resource FKs.
     metadata: Mapping[str, object]
+    # None denotes the implicit UUID object key in the pre-0053 schema.
+    storage_key: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,10 @@ class References:
     # A present key with value None represents an explicitly global resource.
     resources: Mapping[tuple[str, UUID], UUID | None]
     memberships: frozenset[tuple[UUID, UUID]]
+    # Approved, independently resolved targets for each expected projection.
+    audit_targets: Mapping[
+        tuple[UUID, str, UUID | None, str], tuple[str, UUID]
+    ]
 
 
 @dataclass(frozen=True)
@@ -172,6 +178,7 @@ def reconcile(
     projections = _unique([item.record for item in audit_after])
     fields: dict[UUID, Counter] = {identifier: Counter() for identifier in originals}
     retained = Counter()
+    seen_targets: set[tuple[UUID, str, UUID | None, str]] = set()
     for item in audit_after:
         original = originals.get(item.source_event_id)
         if original is None:
@@ -191,6 +198,17 @@ def reconcile(
             raise ReconciliationError("INVALID_AUDIT_SCOPE")
         _user_partition(original, item)
         _target(references, row.entity_type, row.entity_id, item.organization_id)
+        target = (
+            item.source_event_id,
+            item.scope,
+            item.organization_id,
+            row.entity_type,
+        )
+        if references.audit_targets.get(target) != (row.event_type, row.entity_id):
+            raise ReconciliationError("AUDIT_TARGET_NOT_APPROVED")
+        if target in seen_targets:
+            raise ReconciliationError("DUPLICATE_AUDIT_PROJECTION")
+        seen_targets.add(target)
         if not row.changed_fields or len(set(row.changed_fields)) != len(
             row.changed_fields
         ):
@@ -204,10 +222,14 @@ def reconcile(
         if fields[identifier] != Counter(original.changed_fields):
             raise ReconciliationError("AUDIT_FIELDS_NOT_PRESERVED")
 
+    if seen_targets != set(references.audit_targets):
+        raise ReconciliationError("AUDIT_TARGETS_NOT_PRESERVED")
+
     attachments = _unique(attachments_before)
     results = _unique([item.record for item in attachments_after])
     if attachments.keys() != results.keys():
         raise ReconciliationError("ATTACHMENT_IDS_NOT_PRESERVED")
+    storage_keys: set[UUID] = set()
     for item in attachments_after:
         row = item.record
         original = attachments[row.id]
@@ -215,6 +237,12 @@ def reconcile(
             raise ReconciliationError("INCOMPLETE_ATTACHMENT_MANIFEST")
         if dict(row.metadata) != dict(original.metadata):
             raise ReconciliationError("ATTACHMENT_METADATA_CHANGED")
+        expected_key = original.storage_key or original.id
+        if row.storage_key != expected_key:
+            raise ReconciliationError("ATTACHMENT_STORAGE_KEY_CHANGED")
+        if expected_key in storage_keys:
+            raise ReconciliationError("DUPLICATE_ATTACHMENT_STORAGE_KEY")
+        storage_keys.add(expected_key)
         resources = [
             (kind, row.metadata[column])
             for column, kind in RESOURCE_TYPES.items()
