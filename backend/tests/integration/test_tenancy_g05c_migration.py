@@ -42,6 +42,9 @@ def _drop_g06(db):
         for column in inspect(db.connection()).get_columns("audit_events")
     }:
         import_module(
+            "migrations.versions.20261201_0062_organization_audit_append_only"
+        ).downgrade()
+        import_module(
             "migrations.versions.20261130_0061_platform_administration"
         ).downgrade()
         import_module(

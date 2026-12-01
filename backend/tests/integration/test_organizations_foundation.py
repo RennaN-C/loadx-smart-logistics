@@ -349,6 +349,9 @@ def test_organization_migration_backfills_legacy_profile_users_and_sessions(
             "migrations.versions.20261130_0060_organization_institution_audit"
         ),
         import_module("migrations.versions.20261130_0061_platform_administration"),
+        import_module(
+            "migrations.versions.20261201_0062_organization_audit_append_only"
+        ),
     ]
     now = datetime.now(UTC)
     user_id = uuid.uuid4()

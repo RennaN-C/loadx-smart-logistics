@@ -78,6 +78,9 @@ def test_legacy_distribution_survives_migration_round_trip(distribution_scenario
                 "migrations.versions.20261128_0051_scope_delivery_trip_events"
             )
             import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261130_0061_platform_administration"
             ).downgrade()
             import_module(
@@ -147,6 +150,9 @@ def test_legacy_distribution_survives_migration_round_trip(distribution_scenario
             ).upgrade()
             import_module(
                 "migrations.versions.20261130_0061_platform_administration"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
             ).upgrade()
         restored = LoadDistributionRepository(db).get(identifier)
         assert {str(part.id) for part in restored.parts} == {

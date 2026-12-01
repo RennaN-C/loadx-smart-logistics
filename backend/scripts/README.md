@@ -188,3 +188,17 @@ prova de que seja o alvo original. Anexos devem informar a chave física após a
 substituição de chave, duplicidade e alterações de metadados. Nenhum manifesto
 real foi consultado. O mapeamento histórico e a proteção append-only da trilha
 organizacional ainda exigem implementação e homologação próprias na #516.
+# Reconciliação da auditoria e dos anexos (#516)
+
+`reconcile` verifica os retratos sintéticos anteriores e posteriores à
+reconciliação. Cada projeção tem `source_event_id` e um destino aprovado
+separadamente. Casos sem evidência suficiente entram em `audit_unresolved`
+com a linha original intacta e um motivo aceito. Um evento retido não pode
+aparecer também como projeção. A contagem `audit_retained` permite acompanhar
+os casos pendentes de prova.
+
+A migration 0062 não executa esse verificador nem move eventos históricos.
+Ela protege `audit_events` contra UPDATE, DELETE e TRUNCATE. O ensaio com
+PostgreSQL 16 usa dados sintéticos e compara as linhas completas de ambas
+as trilhas e de `operational_attachments` após upgrade, downgrade e restore
+em banco isolado. O restore cobre a `storage_key` e seus vínculos no banco.

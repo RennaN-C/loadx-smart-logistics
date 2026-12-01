@@ -18,6 +18,7 @@ from app.modules.status_history.service import AuditService
 from app.modules.users.models import User
 from app.modules.users.schemas import UserCreate, UserUpdate
 from app.modules.users.service import UserService
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 from tests.integration.auth_helpers import (
     delete_fixture_organization_context,
     issue_session_headers,
@@ -330,7 +331,9 @@ def concurrent_profiles(postgres_engine):
         yield factory, admin_id, profile, user_ids
     finally:
         with factory() as db:
-            db.execute(delete(AuditEvent).where(AuditEvent.actor_id.in_(user_ids)))
+            execute_audit_fixture_cleanup(
+                db, delete(AuditEvent).where(AuditEvent.actor_id.in_(user_ids))
+            )
             db.execute(delete(AuthSession).where(AuthSession.user_id.in_(user_ids)))
             delete_fixture_organization_context(db, user_ids)
             db.execute(delete(User).where(User.id.in_(user_ids)))

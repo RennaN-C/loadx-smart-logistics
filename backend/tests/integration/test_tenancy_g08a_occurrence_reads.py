@@ -91,6 +91,9 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
         before = db.execute(statement).all()
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261130_0061_platform_administration"
             ).downgrade()
             import_module(
@@ -143,6 +146,9 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
             import_module(
                 "migrations.versions.20261130_0061_platform_administration"
             ).upgrade()
+            import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
+            ).upgrade()
         assert db.execute(statement).all() == before
         scope = dict(
             db.execute(select(Occurrence.id, Occurrence.organization_id)).tuples().all()
@@ -158,6 +164,9 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
     with session_factory() as db:
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
+            import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
+            ).downgrade()
             import_module(
                 "migrations.versions.20261130_0061_platform_administration"
             ).downgrade()
@@ -218,6 +227,9 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
             ).upgrade()
             import_module(
                 "migrations.versions.20261130_0061_platform_administration"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
             ).upgrade()
         assert (
             db.scalar(

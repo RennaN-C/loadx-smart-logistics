@@ -12,6 +12,7 @@ from scripts.g09_reconciliation import (
     AuditRecord,
     ReconciliationError,
     References,
+    RetainedAuditRecord,
     ScopedAttachmentRecord,
     ScopedAuditRecord,
     reconcile,
@@ -93,6 +94,93 @@ def test_preserves_mixed_audit_lineage_and_attachment_without_mutating_inputs():
     assert summary.attachments == 1
     assert reconcile(**inputs) == summary
     assert inputs == before
+
+
+def test_retains_ambiguous_event_intact_without_classifying_by_actor():
+    inputs = rehearsal()
+    source = replace(
+        inputs["audit_before"][0], changed_fields=("unknown_legacy_field",)
+    )
+    inputs["audit_before"] = [source]
+    inputs["audit_after"] = []
+    inputs["references"] = replace(inputs["references"], audit_targets={})
+    retained = RetainedAuditRecord(source, "UNKNOWN_CLASSIFICATION")
+    assert reconcile(**inputs, audit_unresolved=[retained]).audit_retained == 1
+    with pytest.raises(ReconciliationError, match="^AUDIT_RETENTION_INVALID$"):
+        reconcile(
+            **inputs,
+            audit_unresolved=[replace(retained, record=replace(source, actor_id=USER))],
+        )
+    with pytest.raises(ReconciliationError, match="^AUDIT_RETAINED_AND_PROJECTED$"):
+        inputs["audit_after"] = rehearsal()["audit_after"]
+        reconcile(**inputs, audit_unresolved=[retained])
+
+
+def test_operational_target_cannot_be_reassigned_even_with_approved_manifest_target():
+    inputs = rehearsal()
+    source = replace(
+        inputs["audit_before"][0],
+        entity_type="ATTACHMENT",
+        entity_id=ATTACHMENT,
+        event_type="ATTACHMENT_RECORDED",
+        changed_fields=("status",),
+    )
+    inputs["audit_before"] = [source]
+    target = replace(source, entity_id=ORDER)
+    inputs["audit_after"] = [ScopedAuditRecord(EVENT, "ORGANIZATION", ORG_A, target)]
+    references = inputs["references"]
+    inputs["references"] = replace(
+        references,
+        resources={**references.resources, ("ATTACHMENT", ORDER): ORG_A},
+        audit_targets={
+            (EVENT, "ORGANIZATION", ORG_A, "ATTACHMENT"): (target.event_type, ORDER)
+        },
+    )
+    with pytest.raises(ReconciliationError, match="^AUDIT_CLASSIFICATION_UNRESOLVED$"):
+        reconcile(**inputs)
+
+
+@pytest.mark.parametrize(
+    ("field", "entity_type", "scope", "owner"),
+    [
+        ("mfa_enabled", "USER_IDENTITY", "PLATFORM", None),
+        ("trusted_device_used", "USER_IDENTITY", "PLATFORM", None),
+        (
+            "notification_preferences.SECURITY",
+            "NOTIFICATION_PREFERENCE",
+            "PLATFORM",
+            None,
+        ),
+        (
+            "notification_preferences.TRIPS",
+            "NOTIFICATION_PREFERENCE",
+            "ORGANIZATION",
+            ORG_A,
+        ),
+    ],
+)
+def test_classifies_security_and_operational_preferences(
+    field, entity_type, scope, owner
+):
+    inputs = rehearsal()
+    original = replace(inputs["audit_before"][0], changed_fields=(field,))
+    row = replace(original, entity_type=entity_type)
+    references = inputs["references"]
+    inputs.update(
+        audit_before=[original],
+        audit_after=[ScopedAuditRecord(original.id, scope, owner, row)],
+        references=replace(
+            references,
+            resources={**references.resources, (entity_type, row.entity_id): owner},
+            audit_targets={
+                (original.id, scope, owner, entity_type): (
+                    row.event_type,
+                    row.entity_id,
+                )
+            },
+        ),
+    )
+    assert reconcile(**inputs).audit_projections == 1
 
 
 @pytest.mark.parametrize(

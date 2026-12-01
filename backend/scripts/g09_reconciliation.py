@@ -37,6 +37,14 @@ class ScopedAuditRecord:
 
 
 @dataclass(frozen=True)
+class RetainedAuditRecord:
+    """Unprojected source with a reviewed reason and no assigned tenant."""
+
+    record: AuditRecord
+    reason: str
+
+
+@dataclass(frozen=True)
 class AttachmentRecord:
     id: UUID
     # All existing columns except id, including the four nullable resource FKs.
@@ -66,6 +74,7 @@ class ReconciliationSummary:
     audit_projections: int
     audit_clones: int
     attachments: int
+    audit_retained: int = 0
 
 
 ATTACHMENT_FIELDS = frozenset(
@@ -93,6 +102,54 @@ RESOURCE_TYPES = {
     "occurrence_id": "OCCURRENCE",
 }
 Record = TypeVar("Record", AuditRecord, AttachmentRecord)
+
+USER_FIELDS = {
+    **{
+        field: ("USER_IDENTITY", "PLATFORM")
+        for field in (
+            "name",
+            "email",
+            "active",
+            "password",
+            "mfa_enabled",
+            "mfa_disabled",
+            "mfa_recovery_codes",
+            "trusted_device_created",
+            "trusted_device_used",
+            "trusted_devices_revoked",
+        )
+    },
+    **{
+        field: ("MEMBERSHIP", "ORGANIZATION")
+        for field in ("role", "custom_profile_id", "driver_id")
+    },
+    "notification_preferences.SECURITY": ("NOTIFICATION_PREFERENCE", "PLATFORM"),
+    "notification_preferences.TRIPS": ("NOTIFICATION_PREFERENCE", "ORGANIZATION"),
+    "notification_preferences.OCCURRENCES": ("NOTIFICATION_PREFERENCE", "ORGANIZATION"),
+}
+ORGANIZATION_ENTITIES = frozenset(
+    {
+        "CUSTOMER",
+        "PRODUCT",
+        "TRUCK",
+        "DRIVER",
+        "CUSTOMER_ADDRESS",
+        "TRUCK_MAINTENANCE",
+        "TRUCK_DOCUMENT",
+        "TRUCK_DOCUMENT_POLICY",
+        "DRIVER_DOCUMENT",
+        "DRIVER_DOCUMENT_POLICY",
+        "DRIVER_DOCUMENT_TYPE",
+        "ATTACHMENT",
+        "REGISTRATION_IMPORT",
+        "COMPANY_PROFILE",
+        "ACCESS_PROFILE",
+        "OUTBOX_EVENT",
+    }
+)
+RETENTION_REASONS = frozenset(
+    {"UNKNOWN_CLASSIFICATION", "UNPROVEN_TARGET", "CONFLICTING_EVIDENCE"}
+)
 
 
 def _unique(records: Sequence[Record]) -> dict[UUID, Record]:
@@ -124,32 +181,23 @@ def _member(references: References, organization_id: UUID, actor_id: object) -> 
         raise ReconciliationError("MISSING_CONTEXTUAL_MEMBERSHIP")
 
 
-def _user_partition(original: AuditRecord, item: ScopedAuditRecord) -> None:
-    """Conservatively reject unresolved USER fields, without resolving targets."""
+def _validate_classification(original: AuditRecord, item: ScopedAuditRecord) -> None:
     if original.entity_type != "USER":
+        row = item.record
+        if (
+            original.entity_type not in ORGANIZATION_ENTITIES
+            or item.scope != "ORGANIZATION"
+            or (row.entity_type, row.entity_id, row.event_type)
+            != (original.entity_type, original.entity_id, original.event_type)
+        ):
+            raise ReconciliationError("AUDIT_CLASSIFICATION_UNRESOLVED")
         return
     if original.event_type not in {"USER_CREATED", "USER_UPDATED"}:
         raise ReconciliationError("AUDIT_CLASSIFICATION_UNRESOLVED")
-    targets = {
-        **{
-            field: ("USER_IDENTITY", "PLATFORM")
-            for field in ("name", "email", "active", "password")
-        },
-        **{
-            field: ("MEMBERSHIP", "ORGANIZATION")
-            for field in ("role", "custom_profile_id", "driver_id")
-        },
-        "notification_preferences.SECURITY": ("NOTIFICATION_PREFERENCE", "PLATFORM"),
-        "notification_preferences.TRIPS": ("NOTIFICATION_PREFERENCE", "ORGANIZATION"),
-        "notification_preferences.OCCURRENCES": (
-            "NOTIFICATION_PREFERENCE",
-            "ORGANIZATION",
-        ),
-    }
-    if any(field not in targets for field in original.changed_fields):
+    if any(field not in USER_FIELDS for field in original.changed_fields):
         raise ReconciliationError("AUDIT_CLASSIFICATION_UNRESOLVED")
     if any(
-        targets.get(field) != (item.record.entity_type, item.scope)
+        USER_FIELDS.get(field) != (item.record.entity_type, item.scope)
         for field in item.record.changed_fields
     ):
         raise ReconciliationError("AUDIT_CLASSIFICATION_UNRESOLVED")
@@ -166,6 +214,8 @@ def reconcile(
     attachments_before: Sequence[AttachmentRecord],
     attachments_after: Sequence[ScopedAttachmentRecord],
     references: References,
+    *,
+    audit_unresolved: Sequence[RetainedAuditRecord] = (),
 ) -> ReconciliationSummary:
     """Reject loss, invented lineage, changed metadata and crossed references.
 
@@ -174,6 +224,13 @@ def reconcile(
     """
     originals = _unique(audit_before)
     projections = _unique([item.record for item in audit_after])
+    unresolved = _unique([item.record for item in audit_unresolved])
+    for item in audit_unresolved:
+        if (
+            item.reason not in RETENTION_REASONS
+            or originals.get(item.record.id) != item.record
+        ):
+            raise ReconciliationError("AUDIT_RETENTION_INVALID")
     fields: dict[UUID, Counter] = {identifier: Counter() for identifier in originals}
     retained = Counter()
     seen_targets: set[tuple[UUID, str, UUID | None, str]] = set()
@@ -181,6 +238,8 @@ def reconcile(
         original = originals.get(item.source_event_id)
         if original is None:
             raise ReconciliationError("UNKNOWN_AUDIT_SOURCE")
+        if original.id in unresolved:
+            raise ReconciliationError("AUDIT_RETAINED_AND_PROJECTED")
         row = item.record
         if row.id in originals and row.id != original.id:
             raise ReconciliationError("AUDIT_ID_REASSIGNED")
@@ -194,7 +253,7 @@ def reconcile(
             _member(references, item.organization_id, row.actor_id)
         else:
             raise ReconciliationError("INVALID_AUDIT_SCOPE")
-        _user_partition(original, item)
+        _validate_classification(original, item)
         _target(references, row.entity_type, row.entity_id, item.organization_id)
         target = (
             item.source_event_id,
@@ -213,6 +272,8 @@ def reconcile(
             raise ReconciliationError("INVALID_CHANGED_FIELDS")
         fields[original.id].update(row.changed_fields)
     for identifier, original in originals.items():
+        if identifier in unresolved:
+            continue
         if retained[identifier] != 1:
             raise ReconciliationError("AUDIT_SOURCE_ID_NOT_PRESERVED")
         if len(set(original.changed_fields)) != len(original.changed_fields):
@@ -256,6 +317,7 @@ def reconcile(
     return ReconciliationSummary(
         len(originals),
         len(projections),
-        len(projections) - len(originals),
+        len(projections) - len(originals) + len(unresolved),
         len(attachments),
+        len(unresolved),
     )

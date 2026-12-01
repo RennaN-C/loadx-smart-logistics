@@ -25,6 +25,7 @@ from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.organizations.repository import OrganizationMembershipRepository
 from app.modules.status_history.models import AuditEvent
 from app.modules.users.models import User
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 from tests.integration.auth_helpers import issue_session_headers
 from tests.integration.test_external_commands import (
     scenario as command_scenario,  # noqa: F401
@@ -79,8 +80,11 @@ def attachments(command_scenario):  # noqa: F811
         finally:
             app.dependency_overrides.clear()
             with s.factory() as db:
-                db.execute(
-                    delete(AuditEvent).where(AuditEvent.actor_id.in_(s.actors.values()))
+                execute_audit_fixture_cleanup(
+                    db,
+                    delete(AuditEvent).where(
+                        AuditEvent.actor_id.in_(s.actors.values())
+                    ),
                 )
                 db.execute(
                     delete(OperationalAttachment).where(

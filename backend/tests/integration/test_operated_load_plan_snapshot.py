@@ -266,6 +266,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
         )
         with Operations.context(MigrationContext.configure(db.connection())):
             import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
+            ).downgrade()
+            import_module(
                 "migrations.versions.20261130_0061_platform_administration"
             ).downgrade()
             import_module(
@@ -351,6 +354,9 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             ).upgrade()
             import_module(
                 "migrations.versions.20261130_0061_platform_administration"
+            ).upgrade()
+            import_module(
+                "migrations.versions.20261201_0062_organization_audit_append_only"
             ).upgrade()
         assert (
             db.scalar(
