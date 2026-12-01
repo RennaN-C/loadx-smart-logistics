@@ -5,11 +5,13 @@ from sqlalchemy.orm import Session
 from app.core.pagination import PaginationParams
 from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.customers.service import CustomerService
+from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.deliveries.service import TripService
 from app.modules.drivers.service import DriverService
 from app.modules.global_search.schemas import SearchResponse, SearchResult
 from app.modules.load_planning.service import LoadPlanningService
 from app.modules.loading.reference_service import LoadingReferenceService
+from app.modules.occurrences.service import OccurrenceService
 from app.modules.orders.service import OrderService
 from app.modules.products.service import ProductService
 from app.modules.trucks.service import TruckService
@@ -129,4 +131,41 @@ class GlobalSearchService:
                 )
                 for item in sessions.items
             )
+        results.extend(self._delivery_results(term, page, current_user))
+        if has_permission(current_user, Permission.OCCURRENCES_READ) or has_permission(
+            current_user, Permission.TRIPS_OWN
+        ):
+            occurrences = OccurrenceService(self.db).search_occurrences(
+                term, limit, current_user=current_user
+            )
+            results.extend(
+                SearchResult(
+                    category="occurrence",
+                    id=item.id,
+                    title=f"Ocorrência {item.id}",
+                    href=f"/occurrences/{item.id}",
+                )
+                for item in occurrences
+            )
         return SearchResponse(results=results)
+
+    def _delivery_results(
+        self, term: str, page: PaginationParams, current_user: User
+    ) -> list[SearchResult]:
+        driver_id = None
+        if not has_permission(current_user, Permission.DELIVERIES_READ):
+            if not has_permission(current_user, Permission.TRIPS_OWN):
+                return []
+            driver_id = TripService(self.db).require_active_driver(current_user)
+        deliveries = DeliveryReferenceService(self.db).list_deliveries(
+            page, driver_id=driver_id, status=None, search=term
+        )
+        return [
+            SearchResult(
+                category="delivery",
+                id=item.id,
+                title=f"Entrega {item.id}",
+                href=f"/deliveries?delivery={item.id}",
+            )
+            for item in deliveries.items
+        ]
