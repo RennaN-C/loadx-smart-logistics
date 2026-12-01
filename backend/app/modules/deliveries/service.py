@@ -175,6 +175,14 @@ class TripService:
     ) -> PageResult[TripListItem]:
         if has_permission(current_user, Permission.TRIPS_READ):
             return self.repository.list(pagination, search=search, status=status)
+        return self.repository.list(
+            pagination,
+            driver_id=self.require_active_driver(current_user),
+            search=search,
+            status=status,
+        )
+
+    def require_active_driver(self, current_user: User) -> uuid.UUID:
         if current_user.role != "DRIVER" or current_user.driver_id is None:
             raise TripAccessForbiddenError
         try:
@@ -183,9 +191,7 @@ class TripService:
             raise TripAccessForbiddenError from exc
         if not driver.active:
             raise TripAccessForbiddenError
-        return self.repository.list(
-            pagination, driver_id=driver.id, search=search, status=status
-        )
+        return driver.id
 
     def create_trip(self, data: TripCreate, *, changed_by: uuid.UUID) -> Trip:
         try:
