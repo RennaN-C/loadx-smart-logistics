@@ -103,9 +103,7 @@ def get_occurrence(
             occurrence_id, current_user=current_user
         )
     except (OccurrenceNotFoundError, TripNotFoundError, TripAccessForbiddenError):
-        return error_response(
-            404, "OCCURRENCE_NOT_FOUND", "Ocorrência não encontrada."
-        )
+        return error_response(404, "OCCURRENCE_NOT_FOUND", "Ocorrência não encontrada.")
 
 
 def _occurrence_error_response(exc: Exception) -> JSONResponse:
