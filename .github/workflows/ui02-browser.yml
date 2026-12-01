@@ -76,6 +76,14 @@ jobs:
           trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
           cd backend
           python -m pytest -q ../qa/browser/test_ui02.py
+      - name: Build do frontend para homologação administrativa
+        working-directory: frontend
+        env:
+          VITE_API_URL: /api/v1
+        run: npm run build
+      - name: Validar administração global e isolamento A/B no Chromium
+        working-directory: backend
+        run: python -m pytest -q ../qa/browser/test_platform_administration.py
       - name: Evidências com dados fictícios
         if: always()
         uses: actions/upload-artifact@v4
