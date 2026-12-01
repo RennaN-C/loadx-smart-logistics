@@ -100,9 +100,15 @@ class DeliveryReferenceService:
         *,
         driver_id: uuid.UUID | None,
         status: str | None,
+        search: str | None = None,
+        delivery_id: uuid.UUID | None = None,
     ) -> PageResult[Delivery]:
         return self.repository.list_deliveries(
-            pagination, driver_id=driver_id, status=status
+            pagination,
+            driver_id=driver_id,
+            status=status,
+            search=search,
+            delivery_id=delivery_id,
         )
 
     def get_trip_status_counts(self) -> TripStatusCounts:
