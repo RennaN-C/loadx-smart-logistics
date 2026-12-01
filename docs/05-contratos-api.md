@@ -1744,3 +1744,9 @@ sobre outro módulo. Comparações consultam até dois planos autorizados e nunc
 retornam parcialmente um plano proibido; ambiguidades solicitam esclarecimento.
 Ferramentas internas incluem catálogo de uso por módulo e leitores paginados de
 clientes/motoristas ativos e pedidos. Nenhum endpoint de escrita foi introduzido.
+
+### Controle global candidato — 0061
+
+CONFIRMADO: `/api/v1/platform/*` é separado da autoridade operacional, exceto `/platform/public/*` (solicitação, verificação e aceite com tokens). Login `/platform/session` exige senha e MFA do singleton e usa cookie próprio; mutações exigem CSRF próprio. Empresa pendente → convite aceito → ativação de testes explícita (até 30 dias). Não materializa licenças. `/platform/health`, `/platform/queue` e `/platform/audit` expõem apenas diagnóstico, metadados e ações administrativas globais, sem payload operacional.
+
+CONFIRMADO: `/audit`, `/integration-health` e `/outbox-events` antigos recusam acesso técnico. `/record-history` exige `entity_type` e `entity_id`, valida a existência na organização selecionada e preserva o RBAC contextual anterior (`loadx.audit.read` agora identifica somente histórico de registro). Histórico institucional e de acessos exige ADMIN local. Timeline de viagens permanece inalterada. `/support-authorizations` permite somente ADMIN local consultar e decidir solicitações da própria organização; retry técnico exige aprovação independente vigente, uso único e auditoria global/operacional na mesma transação.

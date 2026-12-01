@@ -21,6 +21,8 @@ vi.mock("../features/access-profiles/api/profilesApi");
 
 vi.mock("../features/auth/api/authApi");
 vi.mock("../features/settings/api/integrationHealthApi", () => ({ getIntegrationHealth: vi.fn(async () => ({ checked_at: "2026-10-10T00:00:00Z", correlation_id: "00000000-0000-0000-0000-000000000108", overall_status: "PARTIAL", components: [] })) }));
+vi.mock("../features/platform/CompanyInvitationsPanel", () => ({ CompanyInvitationsPanel: () => <p>Convites da própria empresa</p> }));
+vi.mock("../features/platform/SupportApprovalsPanel", () => ({ SupportApprovalsPanel: () => <p>Autorizações da própria empresa</p> }));
 vi.mock("../features/settings/api/companyProfileApi", () => ({ getCompanyProfile: vi.fn(async () => null) }));
 vi.mock("../features/dashboard/pages/DashboardPage", () => ({ DashboardPage: () => <h1>Início da operação</h1> }));
 
@@ -134,7 +136,7 @@ describe("OC85: navegação e autorização na aplicação", () => {
     expect(company()).toBeVisible();
     for (const [label, id] of [
       ["Dados da empresa", "settings-company"], ["Gestão de usuários", "settings-users"],
-      ["Integrações e Saúde", "settings-integrations"], ["Fila de eventos", "settings-outbox"],
+      ["Autorizações de suporte", "settings-support"],
     ]) {
       expect(within(menu).getByRole("link", { name: label })).toHaveAttribute("href", `/settings#${id}`);
       expect(document.getElementById(id)).not.toBeNull();
@@ -150,8 +152,7 @@ describe("OC85: navegação e autorização na aplicação", () => {
     const menu = screen.getByRole("navigation", { name: "Seções de Configurações" });
     for (const [label, id] of [
       ["Dados da empresa", "settings-company"],
-      ["Integrações e Saúde", "settings-integrations"],
-      ["Fila de eventos", "settings-outbox"],
+      ["Autorizações de suporte", "settings-support"],
     ]) {
       fireEvent.click(within(menu).getByRole("link", { name: label }));
       expect(window.location.hash).toBe(`#${id}`);

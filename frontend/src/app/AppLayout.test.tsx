@@ -148,10 +148,10 @@ describe("AppLayout", () => {
     expect(screen.queryByRole("link", { name: "Carregamentos" })).not.toBeInTheDocument();
   });
 
-  it("o gestor preserva acesso à auditoria", () => {
-    signedInAs("LOGISTICS_MANAGER");
+  it.each(["ADMIN", "LOGISTICS_MANAGER"] as const)("%s não recebe menu geral de auditoria", (role) => {
+    signedInAs(role);
     renderLayout();
-    expect(screen.getByRole("link", { name: "Auditoria" })).toHaveAttribute("href", "/audit");
+    expect(screen.queryByRole("link", { name: "Auditoria" })).not.toBeInTheDocument();
   });
 
   it("esconde a auditoria de conferente e motorista", () => {

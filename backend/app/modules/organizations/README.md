@@ -1,3 +1,5 @@
+CONFIRMADO nesta candidata: o singleton e o bootstrap restrito da PR #500 são consumidos pela [administração global](../platform/README.md), que tem sessão, MFA e auditoria próprios. ADMIN continua contextual; autoridade global não concede acesso logístico.
+
 # Organizações — fundação SaaS
 
 CONFIRMADO nesta candidata: a autorização operacional usa a membership da organização ativa, com papel, perfil e motorista contextuais. A sessão de banco recebe o contexto autenticado antes dos serviços operacionais; queries ORM e gravações preservam esse escopo. A CNH nativa continua um catálogo global protegido. A 0060 registra o snapshot contextual da sessão e a origem institucional da auditoria. As seções de fundação abaixo descrevem as etapas históricas, não um bloqueio atual à empresa B.

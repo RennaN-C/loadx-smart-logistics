@@ -391,3 +391,19 @@ class AuthSessionService:
     @staticmethod
     def _as_utc(value: datetime) -> datetime:
         return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+    def stage_revoke_organization(self, organization_id: uuid.UUID) -> None:
+        """Revoke operational access only; global authority is independent."""
+        from sqlalchemy import select
+
+        rows = self.db.scalars(
+            select(AuthSession)
+            .where(
+                AuthSession.active_organization_id == organization_id,
+                AuthSession.revoked_at.is_(None),
+            )
+            .with_for_update()
+        ).all()
+        now = self.now_provider()
+        for row in rows:
+            self.repository.revoke(row, now)

@@ -5,7 +5,8 @@ import { RequireAuth } from "../features/auth/components/RequireAuth";
 import { PasswordRecoveryPage } from "../features/auth/pages/PasswordRecoveryPage";
 import { LoginPage } from "../features/auth/pages/LoginPage";
 import { OrganizationSelectionPage } from "../features/auth/pages/OrganizationSelectionPage";
-import { AuditPage } from "../features/audit/pages/AuditPage";
+import { PlatformPage } from "../features/platform/PlatformPage";
+import { PlatformOnboardingPage } from "../features/platform/PlatformOnboardingPage";
 import { ContactsPage } from "../features/customers/pages/ContactsPage";
 import { DashboardPage } from "../features/dashboard/pages/DashboardPage";
 import { DeliveryListPage } from "../features/deliveries/pages/DeliveryListPage";
@@ -32,6 +33,8 @@ export function App() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
+          <Route path="/platform/onboarding" element={<PlatformOnboardingPage />} />
+          <Route path="/platform/*" element={<PlatformPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/select-organization" element={<OrganizationSelectionPage />} />
           <Route path="/password-recovery" element={<PasswordRecoveryPage />} />
@@ -51,7 +54,7 @@ export function App() {
               <Route path="orders" element={<OperationalAccess permission="loadx.orders.read"><OrderListPage /></OperationalAccess>} />
               <Route path="reports" element={<OperationalAccess permissions={["loadx.reports.read", "loadx.orders.read"]}><ReportsPage /></OperationalAccess>} />
               <Route path="operations" element={<OperationalAccess overview><Navigate to="/" replace /></OperationalAccess>} />
-              <Route path="audit" element={<AuditPage />} />
+              <Route path="audit" element={<Navigate to="/" replace />} />
               <Route path="planning" element={<PlanningPage />} />
               <Route path="agenda" element={<AgendaPage />} />
               <Route path="planning/distributions/:distributionId" element={<DistributionPage />} />

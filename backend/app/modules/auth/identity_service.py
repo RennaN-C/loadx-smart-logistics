@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -63,6 +64,13 @@ class MfaCompletion:
     trusted_device: IssuedTrustedDevice | None = None
 
 
+@dataclass(frozen=True)
+class AccountSecurityState:
+    user_id: uuid.UUID
+    active: bool
+    mfa_enabled: bool
+
+
 class IdentityService:
     def __init__(
         self,
@@ -81,6 +89,20 @@ class IdentityService:
         self.users = UserService(db)
         self.sessions = AuthSessionService(db, now_provider=self.now)
         self.throttle = LoginThrottleService(db, now_provider=self.now)
+
+    def lock_account_security_state(self, user_id: uuid.UUID) -> AccountSecurityState:
+        """Public boundary for administrative provisioning; never exposes secrets.
+
+        Locks follow the account -> MFA factor order used by identity mutations.
+        The caller owns the transaction and must commit or roll it back.
+        """
+        user = self.users.lock_account(user_id)
+        factor = self.repo.find_factor(user_id, for_update=True)
+        return AccountSecurityState(
+            user_id=user.id,
+            active=user.active,
+            mfa_enabled=bool(factor and factor.enabled and factor.encrypted_secret),
+        )
 
     def required(self, user: User) -> bool:
         factor = self.repo.find_factor(user.id)
@@ -365,3 +387,52 @@ class IdentityService:
             "AUTH_MFA_INVALID",
             "Verificação inválida ou expirada. Tente novamente ou inicie outro login.",
         )
+
+    def verify_account_credentials(
+        self, email: str, password: str, code: str, client_ip: str, *, require_mfa: bool
+    ) -> tuple[User, AuthFactor | None]:
+        """Stage full reauthentication for control-plane login/invitation acceptance.
+
+        Caller commits factor replay protection and its own operation atomically.
+        No membership, operational session or owner grant is created here.
+        """
+        from app.core.security import verify_and_update_password
+        from app.modules.auth.service import _DUMMY_PASSWORD_HASH
+
+        scope = "control:" + email.lower()
+        origin = "control:" + client_ip
+        self.throttle.ensure_login_allowed(scope, origin)
+        user = self.users.get_user_by_email(email.lower())
+        valid, _ = verify_and_update_password(
+            password, user.password_hash if user else _DUMMY_PASSWORD_HASH
+        )
+        if user is not None:
+            user = self.users.lock_account(user.id)
+            valid = (
+                valid and verify_and_update_password(password, user.password_hash)[0]
+            )
+        factor = self.repo.find_factor(user.id, for_update=True) if user else None
+        valid = bool(valid and user and user.active)
+        if require_mfa or (factor and factor.enabled):
+            valid = bool(
+                valid
+                and factor
+                and factor.enabled
+                and factor.encrypted_secret
+                and self._verify(factor, user, code)
+            )
+        if not valid:
+            self.db.rollback()
+            self.throttle.record_failed_login(scope, origin)
+            emit_security_event(
+                SecurityEvent.LOGIN_FAILED,
+                alert=True,
+                authentication_surface="control",
+                **({"user_id": str(user.id)} if user else {}),
+            )
+            raise ApiError(
+                401,
+                "AUTH_INVALID_CREDENTIALS",
+                "Credenciais ou segundo fator inválidos.",
+            )
+        return user, factor

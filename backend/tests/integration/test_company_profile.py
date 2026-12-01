@@ -74,15 +74,21 @@ def test_save_update_persist_and_audit(client, headers, session_factory, admin):
         assert all(event.actor_id == admin.id for event in events)
         assert all("example.test" not in event.changed_fields for event in events)
     audit = client.get(
-        "/api/v1/audit", headers=headers, params={"entity_type": "COMPANY_PROFILE"}
+        "/api/v1/record-history",
+        headers=headers,
+        params={"entity_type": "COMPANY_PROFILE", "entity_id": str(PROFILE_ID)},
     )
     assert audit.status_code == 200
     assert audit.json()["total"] == 2
     assert (
         client.get(
-            "/api/v1/audit",
+            "/api/v1/record-history",
             headers=headers,
-            params={"event_type": "COMPANY_PROFILE_UPDATED"},
+            params={
+                "entity_type": "COMPANY_PROFILE",
+                "entity_id": str(PROFILE_ID),
+                "event_type": "COMPANY_PROFILE_UPDATED",
+            },
         ).json()["total"]
         == 1
     )
@@ -182,10 +188,8 @@ def test_manager_cannot_discover_company_audit(client, headers, session_factory)
     )
     manager_headers = authorization_headers(session_factory, manager)
     result = client.get("/api/v1/audit", headers=manager_headers)
-    assert result.status_code == 200
-    assert all(
-        row["entity_type"] != "COMPANY_PROFILE" for row in result.json()["items"]
-    )
+    assert result.status_code == 403
+    assert result.json()["code"] == "PLATFORM_CONSOLE_REQUIRED"
     for params in [
         {"entity_type": "COMPANY_PROFILE"},
         {"event_type": "COMPANY_PROFILE_CREATED"},

@@ -15,7 +15,6 @@ from app.modules.customers.models import Customer
 from app.modules.orders.models import Order
 from app.modules.organizations.models import (
     LEGACY_ORGANIZATION_ID,
-    Organization,
     OrganizationMembership,
 )
 from app.modules.users.models import User
@@ -42,6 +41,9 @@ def _drop_g06(db):
         column["name"]
         for column in inspect(db.connection()).get_columns("audit_events")
     }:
+        import_module(
+            "migrations.versions.20261130_0061_platform_administration"
+        ).downgrade()
         import_module(
             "migrations.versions.20261130_0060_organization_institution_audit"
         ).downgrade()
@@ -128,12 +130,20 @@ def _primary_key(db):
 
 
 def _organization(db):
-    organization = Organization(
-        legal_name="Empresa fictícia G05-C", display_name="G05-C", status="PENDING"
+    # This fixture runs against the historical schema, before revision 0061.
+    identifier = uuid.uuid4()
+    db.execute(
+        text(
+            "INSERT INTO organizations(id, legal_name, display_name, status, is_legacy) "
+            "VALUES (:id, :legal_name, :display_name, 'PENDING', false)"
+        ),
+        {
+            "id": identifier,
+            "legal_name": "Empresa fictícia G05-C",
+            "display_name": "G05-C",
+        },
     )
-    db.add(organization)
-    db.flush()
-    return organization.id
+    return identifier
 
 
 def _historical_request(

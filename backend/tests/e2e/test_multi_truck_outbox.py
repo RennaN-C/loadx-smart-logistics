@@ -11,7 +11,9 @@ from alembic.operations import Operations
 from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
+from app.database.base import Base
 from app.integrations.outbox import MockOutboxTransport, PermanentDeliveryError
+from app.modules.auth.sessions import AuthSessionService
 from app.modules.deliveries.models import Delivery, Trip
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.models import LoadingSession, LoadingSessionItem
@@ -28,6 +30,7 @@ from app.modules.notifications.outbox_service import OutboxService
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.notifications.worker import process_one
 from app.modules.orders.models import Order
+from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.status_history.models import AuditEvent, StatusHistory
 from tests.integration.oc90_helpers import seed_multi_flow
 from tests.integration.test_deliveries_api import create_trip, seed_operational_scenario
@@ -181,7 +184,11 @@ def test_two_legs_commit_outbox_once_and_worker_preserves_physical_execution(flo
     )
     with (
         s.factory() as db,
-        Operations.context(MigrationContext.configure(db.connection())),
+        Operations.context(
+            MigrationContext.configure(
+                db.connection(), opts={"target_metadata": Base.metadata}
+            )
+        ),
         pytest.raises(RuntimeError, match="OC90 downgrade blocked"),
     ):
         migration.downgrade()
@@ -282,14 +289,18 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
             )
         )
         assert db.get(OutboxEvent, event_id).status == "TERMINAL"
-    command = {"command_id": str(uuid.uuid4())}
+    command_id = uuid.uuid4()
     for _ in range(2):
-        retry = client.post(
-            f"/api/v1/outbox-events/{event_id}/retry",
-            json=command,
-            headers=scenario.admin_headers,
-        )
-        assert retry.status_code == 200, retry.text
+        with session_factory() as db:
+            actor = (
+                AuthSessionService(db)
+                .resolve_session(scenario.admin_headers["Cookie"].split("=", 1)[1])
+                .user
+            )
+            retried = OutboxService(db, organization_id=LEGACY_ORGANIZATION_ID).retry(
+                event_id, command_id, actor
+            )
+            assert retried.id == event_id
     assert process_one(session_factory, MockOutboxTransport())
     models = (
         OperationalNotification,
@@ -328,8 +339,13 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
             "20261129_0058_scope_ingress",
             "20261129_0059_scope_audit_events",
             "20261130_0060_organization_institution_audit",
+            "20261130_0061_platform_administration",
         )
-        with Operations.context(MigrationContext.configure(db.connection())):
+        with Operations.context(
+            MigrationContext.configure(
+                db.connection(), opts={"target_metadata": Base.metadata}
+            )
+        ):
             for revision in reversed(newer_revisions):
                 import_module(f"migrations.versions.{revision}").downgrade()
             import_module(
@@ -377,7 +393,7 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
     with session_factory() as db:
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261130_0060"
+            == "20261130_0061"
         )
         assert (
             db.scalar(text("SELECT to_regclass('public.outbox_events')"))

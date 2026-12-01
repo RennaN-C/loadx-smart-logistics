@@ -78,7 +78,7 @@ def admin_headers(
 
 
 def test_audit_requires_authentication(client: TestClient) -> None:
-    response = client.get("/api/v1/audit")
+    response = client.get("/api/v1/record-history")
 
     assert response.status_code == 401
     assert response.json()["code"] == "AUTH_INVALID_TOKEN"
@@ -97,7 +97,7 @@ def test_audit_rejects_roles_without_general_history_access(
     )
 
     response = client.get(
-        "/api/v1/audit",
+        "/api/v1/record-history",
         headers=headers_for(session_factory, user),
     )
 
@@ -105,7 +105,7 @@ def test_audit_rejects_roles_without_general_history_access(
     assert response.json()["code"] == "AUTH_FORBIDDEN"
 
 
-def test_logistics_manager_can_read_general_history(
+def test_logistics_manager_cannot_browse_general_history(
     client: TestClient,
     session_factory: SessionFactory,
 ) -> None:
@@ -120,14 +120,8 @@ def test_logistics_manager_can_read_general_history(
         headers=headers_for(session_factory, manager),
     )
 
-    assert response.status_code == 200
-    assert set(response.json()) == {
-        "items",
-        "page",
-        "page_size",
-        "total",
-        "total_pages",
-    }
+    assert response.status_code == 403
+    assert response.json()["code"] == "PLATFORM_CONSOLE_REQUIRED"
 
 
 def test_audit_lists_and_filters_each_operational_entity_before_pagination(
@@ -169,7 +163,7 @@ def test_audit_lists_and_filters_each_operational_entity_before_pagination(
 
     for entity_type, entity_id in entity_ids.items():
         response = client.get(
-            "/api/v1/audit",
+            "/api/v1/record-history",
             params={
                 "entity_type": entity_type,
                 "entity_id": str(entity_id),
@@ -196,16 +190,19 @@ def test_audit_filters_by_actor_event_type_and_period(
     admin: User,
     admin_headers: dict[str, str],
 ) -> None:
+    entity_id = seed_operational_scenario(session_factory).order_ids[0]
     record_status(
         session_factory,
         entity_type="ORDER",
-        entity_id=seed_operational_scenario(session_factory).order_ids[0],
+        entity_id=entity_id,
         actor_id=admin.id,
     )
 
     response = client.get(
-        "/api/v1/audit",
+        "/api/v1/record-history",
         params={
+            "entity_type": "ORDER",
+            "entity_id": str(entity_id),
             "actor_id": str(admin.id),
             "event_type": "STATUS_CHANGED",
             "start_at": "2026-01-01T00:00:00Z",
@@ -249,7 +246,7 @@ def test_audit_paginates_after_server_side_filters(
         db.close()
 
     first = client.get(
-        "/api/v1/audit",
+        "/api/v1/record-history",
         params={
             "entity_type": "ORDER",
             "entity_id": str(entity_id),
@@ -260,7 +257,7 @@ def test_audit_paginates_after_server_side_filters(
         headers=admin_headers,
     )
     second = client.get(
-        "/api/v1/audit",
+        "/api/v1/record-history",
         params={
             "entity_type": "ORDER",
             "entity_id": str(entity_id),
@@ -307,7 +304,7 @@ def test_admin_user_actions_are_audited_without_sensitive_values(
     assert update_response.status_code == 200
 
     response = client.get(
-        "/api/v1/audit",
+        "/api/v1/record-history",
         params={"entity_type": "USER", "entity_id": user_id},
         headers=admin_headers,
     )
@@ -359,8 +356,12 @@ def test_audit_returns_real_entity_name_and_accepts_record_event_filter(
     assert archived.status_code == 200
 
     response = client.get(
-        "/api/v1/audit",
-        params={"entity_type": "PRODUCT", "event_type": "RECORD_ARCHIVED"},
+        "/api/v1/record-history",
+        params={
+            "entity_type": "PRODUCT",
+            "entity_id": product_id,
+            "event_type": "RECORD_ARCHIVED",
+        },
         headers=admin_headers,
     )
 
@@ -373,11 +374,14 @@ def test_audit_returns_real_entity_name_and_accepts_record_event_filter(
 
 def test_audit_rejects_invalid_period(
     client: TestClient,
+    admin: User,
     admin_headers: dict[str, str],
 ) -> None:
     response = client.get(
-        "/api/v1/audit",
+        "/api/v1/record-history",
         params={
+            "entity_type": "USER",
+            "entity_id": str(admin.id),
             "start_at": "2026-10-07T00:00:00Z",
             "end_at": "2026-10-06T00:00:00Z",
         },
@@ -396,7 +400,7 @@ def test_audit_has_no_write_endpoint(
 ) -> None:
     response = client.request(
         method,
-        "/api/v1/audit",
+        "/api/v1/record-history",
         json={"event_type": "USER_UPDATED"},
         headers=admin_headers,
     )

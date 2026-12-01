@@ -2,8 +2,7 @@
 export const SETTINGS_SECTIONS = [
   { id: "settings-company", label: "Dados da empresa" },
   { id: "settings-users", label: "Gestão de usuários" },
-  { id: "settings-integrations", label: "Integrações e Saúde" },
-  { id: "settings-outbox", label: "Fila de eventos" },
+  { id: "settings-support", label: "Autorizações de suporte" },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];

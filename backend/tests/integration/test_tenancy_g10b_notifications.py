@@ -108,5 +108,6 @@ def test_foreign_notification_and_outbox_are_hidden_from_legacy_session(
     detail = client.get(
         f"/api/v1/outbox-events/{event_id}", headers=scenario.admin_headers
     )
-    assert detail.status_code == 404
+    assert detail.status_code == 403
+    assert detail.json()["code"] == "PLATFORM_CONSOLE_REQUIRED"
     assert str(notification_id) not in detail.text

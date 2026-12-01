@@ -180,6 +180,6 @@ def test_two_trucks_complete_independent_legs_and_aggregate_order(
         *[("LOAD_DISTRIBUTION_PART", p["id"]) for p in s.parts],
     ]:
         audit = s.request(
-            "GET", f"/audit?entity_type={entity_type}&entity_id={identifier}"
+            "GET", f"/record-history?entity_type={entity_type}&entity_id={identifier}"
         )
         assert any(entry["new_status"] == "APPROVED" for entry in audit["items"])

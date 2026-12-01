@@ -297,3 +297,60 @@ class StatusHistoryRepository:
             replace(item, entity_name=names.get((item.entity_type, item.entity_id)))
             for item in items
         ]
+
+    def record_exists(self, entity_type: str, identity: uuid.UUID) -> bool:
+        """Allowlist physical source ownership before exposing contextual history."""
+        from app.database.base import Base
+        from app.modules.organizations.models import OrganizationMembership
+
+        if entity_type == "USER":
+            return (
+                self.db.scalar(
+                    select(OrganizationMembership.id).where(
+                        OrganizationMembership.organization_id == self.organization_id,
+                        OrganizationMembership.user_id == identity,
+                    )
+                )
+                is not None
+            )
+        tables = {
+            "ORDER": "orders",
+            "LOAD_PLAN": "load_plans",
+            "TRIP": "trips",
+            "DELIVERY": "deliveries",
+            "LOAD_DISTRIBUTION": "load_distributions",
+            "LOAD_DISTRIBUTION_PART": "load_distribution_parts",
+            "CUSTOMER": "customers",
+            "CUSTOMER_ADDRESS": "customer_addresses",
+            "PRODUCT": "products",
+            "TRUCK": "trucks",
+            "DRIVER": "drivers",
+            "ACCESS_PROFILE": "access_profiles",
+            "OUTBOX_EVENT": "outbox_events",
+            "REGISTRATION_IMPORT": "registration_imports",
+            "ATTACHMENT": "operational_attachments",
+            "TRUCK_DOCUMENT": "truck_documents",
+            "TRUCK_DOCUMENT_POLICY": "truck_document_policies",
+            "TRUCK_MAINTENANCE": "truck_maintenances",
+            "DRIVER_DOCUMENT": "driver_documents",
+            "DRIVER_DOCUMENT_POLICY": "driver_document_policies",
+            "DRIVER_DOCUMENT_TYPE": "driver_document_types",
+        }
+        model = next(
+            (
+                mapper.class_
+                for mapper in Base.registry.mappers
+                if mapper.local_table.name == tables.get(entity_type)
+            ),
+            None,
+        )
+        if model is None:
+            return False
+        return (
+            self.db.scalar(
+                select(model.id).where(
+                    model.id == identity, model.organization_id == self.organization_id
+                )
+            )
+            is not None
+        )

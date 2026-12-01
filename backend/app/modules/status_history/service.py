@@ -149,6 +149,14 @@ class AuditService:
                 repository = StatusHistoryRepository(self.db, owner)
         return repository.add_audit_event(event)
 
+    def record_exists(self, entity_type: str, identity: uuid.UUID) -> bool:
+        if entity_type == "COMPANY_PROFILE":
+            from app.modules.company_profile.service import CompanyProfileService
+
+            row = CompanyProfileService(self.db).get()
+            return row is not None and row.id == identity
+        return self.repository.record_exists(entity_type, identity)
+
     @staticmethod
     def _normalize_datetime(value: datetime | None) -> datetime | None:
         if value is None:

@@ -662,3 +662,14 @@ class UserService:
                 driver_link_changed="driver_id" in changed,
             )
         return self._contextual_user(user_id)
+
+    def stage_invited_identity(self, name: str, email: str, password: str) -> User:
+        """Stage a global identity only. Invitation service owns membership and commit."""
+        data = UserCreate(
+            name=name, email=email, password=password, role="CHECKER", active=True
+        )
+        user = User(
+            **data.model_dump(exclude={"password"}),
+            password_hash=hash_password(password),
+        )
+        return self.repository.add(user)

@@ -97,3 +97,9 @@ class CompanyProfileService:
         except Exception:
             self.db.rollback()
             raise
+
+    def stage_platform_legacy_mirror(self, data: CompanyProfileInput) -> None:
+        """Institutional write only; global caller owns its separate audit/commit."""
+        profile, _ = self.repository.lock_or_create(data.model_dump())
+        for key, value in data.model_dump().items():
+            setattr(profile, key, value)

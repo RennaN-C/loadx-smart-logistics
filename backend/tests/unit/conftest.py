@@ -29,13 +29,18 @@ def db_session(request: pytest.FixtureRequest) -> Generator[Session, None, None]
             LEGACY_ORGANIZATION_ID,
             Organization,
             OrganizationMembership,
+            PlatformOwnerGrant,
         )
 
         organization_model = Organization
         if not any(table.name == "organizations" for table in tables):
             tables = (*tables, Organization.__table__)
         if any(table.name == "users" for table in tables):
-            tables = (*tables, OrganizationMembership.__table__)
+            tables = (
+                *tables,
+                OrganizationMembership.__table__,
+                PlatformOwnerGrant.__table__,
+            )
     if any(table.name == "auth_sessions" for table in tables):
         from app.modules.auth.models import (
             AuthChallenge,
