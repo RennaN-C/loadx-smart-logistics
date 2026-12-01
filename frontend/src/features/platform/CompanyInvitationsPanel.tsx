@@ -3,6 +3,12 @@ import { api } from "../../services/api";
 import type { Invitation } from "./api";
 import { date, label } from "./platformFormat";
 
+function invitationStatus(row: Invitation): string {
+  if (row.accepted_at) return "Aceito";
+  if (row.revoked_at) return "Revogado";
+  return `Expira em ${date(row.expires_at)}`;
+}
+
 export function CompanyInvitationsPanel() {
   const [rows, setRows] = useState<Invitation[]>([]);
   const [reason, setReason] = useState("");
@@ -20,7 +26,7 @@ export function CompanyInvitationsPanel() {
   }, []);
 
   useEffect(() => {
-    void load().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "Falha ao consultar convites."));
+    void load().catch((error_: unknown) => setError(error_ instanceof Error ? error_.message : "Falha ao consultar convites."));
   }, [load]);
 
   async function revoke(id: string) {
@@ -33,8 +39,8 @@ export function CompanyInvitationsPanel() {
     try {
       await api.post(`/organization-invitations/${id}/revoke`, { reason: reason.trim() });
       await load();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Falha ao revogar convite.");
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_.message : "Falha ao revogar convite.");
     } finally {
       setBusy(false);
     }
@@ -46,11 +52,11 @@ export function CompanyInvitationsPanel() {
     {error && <p role="alert">{error}</p>}
     {loading && <output>Carregando convites…</output>}
     {rows.length > 0 && <div className="platform-form"><label>
-      Justificativa para revogação
+      <span>Justificativa para revogação</span>
       <input minLength={8} maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} />
     </label></div>}
     {rows.map((row) => <div className="platform-row" key={row.id}>
-      <span>{row.email_normalized} · {label(row.role)} · {row.accepted_at ? "Aceito" : row.revoked_at ? "Revogado" : `Expira em ${date(row.expires_at)}`}</span>
+      <span>{row.email_normalized} · {label(row.role)} · {invitationStatus(row)}</span>
       {!row.accepted_at && !row.revoked_at && <button type="button" disabled={busy} onClick={() => { void revoke(row.id); }}>
         Revogar convite de {row.email_normalized}
       </button>}

@@ -13,12 +13,12 @@ export function Table({ title, headings, children }: {
   readonly headings: readonly string[];
   readonly children: ReactNode;
 }) {
-  return <div className="platform-table-scroll" tabIndex={0} role="region" aria-label={title}>
+  return <section className="platform-table-scroll" tabIndex={0} aria-label={title}>
     <table className="platform-table" aria-label={title}>
       <thead><tr>{headings.map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
       <tbody>{children}</tbody>
     </table>
-  </div>;
+  </section>;
 }
 
 const metrics = [

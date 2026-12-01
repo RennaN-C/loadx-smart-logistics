@@ -30,6 +30,27 @@ const companyFields = [
 ] as const satisfies readonly { key: keyof Organization; label: string; required?: boolean; type?: string; max?: number }[];
 
 const inviteRoles = ["ADMIN", "LOGISTICS_MANAGER", "CHECKER"];
+function formText(fields: FormData, key: string): string {
+  const value = fields.get(key);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function companyFieldMaxLength(field: (typeof companyFields)[number]): number {
+  if ("max" in field) return field.max;
+  switch (field.key) {
+    case "email": return 255;
+    case "phone": return 20;
+    case "cnpj": return 18;
+    default: return 160;
+  }
+}
+
+function invitationStatus(item: Invitation, expired: boolean): string {
+  if (item.accepted_at) return "Aceito";
+  if (item.revoked_at) return "Revogado";
+  return expired ? "Expirado" : "Aguardando aceite";
+}
+
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
 
 type Action = { title: string; run: (reason: string) => Promise<unknown> };
@@ -54,8 +75,8 @@ export function PlatformPage() {
     const controller = new AbortController();
     void api.get<PlatformOwner>("/me", controller.signal)
       .then((user) => { if (!controller.signal.aborted) setOwner(user); })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted && !(failure instanceof ApiError && failure.status === 401)) setSessionError(errorText(failure));
+      .catch((error_: unknown) => {
+        if (!controller.signal.aborted && !(error_ instanceof ApiError && error_.status === 401)) setSessionError(errorText(error_));
       })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
@@ -106,9 +127,9 @@ function Logout({ onLogout }: { readonly onLogout: () => void }) {
     setBusy(true);
     setError("");
     try { await api.logout(); onLogout(); }
-    catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) onLogout();
-      else setError(errorText(failure));
+    catch (error_) {
+      if (error_ instanceof ApiError && error_.status === 401) onLogout();
+      else setError(errorText(error_));
     } finally { setBusy(false); }
   }
   return <div className="platform-logout">
@@ -161,10 +182,10 @@ function PlatformSection({ tab, onExpired }: { readonly tab: Tab; readonly onExp
           }
           case "settings": await api.get<Record<string, string>>("/settings", signal).then((data) => { if (!signal.aborted) setSupportContact(data.support_contact ?? ""); }); break;
         }
-      } catch (failure) {
+      } catch (error_) {
         if (!signal.aborted) {
-          if (failure instanceof ApiError && failure.status === 401) onExpired();
-          else setLoadError(errorText(failure));
+          if (error_ instanceof ApiError && error_.status === 401) onExpired();
+          else setLoadError(errorText(error_));
         }
       } finally {
         if (!signal.aborted) setLoading(false);
@@ -182,9 +203,9 @@ function PlatformSection({ tab, onExpired }: { readonly tab: Tab; readonly onExp
       close?.();
       if (refresh) reload();
       setNotice("Alteração registrada.");
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) onExpired();
-      else setError(errorText(failure));
+    } catch (error_) {
+      if (error_ instanceof ApiError && error_.status === 401) onExpired();
+      else setError(errorText(error_));
     } finally { setBusy(false); }
   }
 
@@ -197,14 +218,15 @@ function PlatformSection({ tab, onExpired }: { readonly tab: Tab; readonly onExp
   function saveCompany(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const payload = Object.fromEntries(companyFields.map(({ key }) => [key, String(fields.get(key) ?? "").trim() || null]));
+    const payload = Object.fromEntries(companyFields.map(({ key }) => [key, formText(fields, key) || null]));
     void act(() => company && company !== "new" ? api.put(`/organizations/${company.id}`, payload) : api.post("/organizations", payload), () => setCompany(null));
   }
 
   const matches = (text: string) => text.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR"));
   const visibleCompanies = organizations.filter((org) => (!status || org.status === status) && matches([org.display_name, org.legal_name, org.cnpj, org.email].join(" ")));
   const paginated = tab === "organizations" || tab === "audit" || tab === "queue";
-  const count = tab === "organizations" ? organizations.length : tab === "audit" ? audit.length : queue.length;
+  const counts: Partial<Record<typeof tab, number>> = { organizations: organizations.length, audit: audit.length, queue: queue.length };
+  const count = counts[tab] ?? 0;
   const feedback = error && <p role="alert" className="platform-alert">{error}</p>;
   const closeDialog = (close: () => void) => { if (!busy) { setError(""); close(); } };
 
@@ -300,7 +322,7 @@ function PlatformSection({ tab, onExpired }: { readonly tab: Tab; readonly onExp
         {feedback}
         <div className="platform-field-grid">{companyFields.map((field) => <label key={field.key}>{field.label}
           <input name={field.key} type={"type" in field ? field.type : "text"} required={"required" in field}
-            maxLength={"max" in field ? field.max : field.key === "email" ? 255 : field.key === "phone" ? 20 : field.key === "cnpj" ? 18 : 160}
+            maxLength={companyFieldMaxLength(field)}
             defaultValue={company === "new" ? "" : company[field.key] ?? ""} />
         </label>)}</div>
         <DialogButtons busy={busy} submit="Salvar empresa" onClose={() => setCompany(null)} />
@@ -312,7 +334,7 @@ function PlatformSection({ tab, onExpired }: { readonly tab: Tab; readonly onExp
     {action && <Modal title={action.title} onClose={() => closeDialog(() => setAction(null))}>
       <form className="platform-form" onSubmit={(event) => {
         event.preventDefault();
-        const reason = String(new FormData(event.currentTarget).get("reason") ?? "").trim();
+        const reason = formText(new FormData(event.currentTarget), "reason");
         if (reason.length < 8) { setError("Informe uma justificativa de pelo menos 8 caracteres."); return; }
         void act(() => action.run(reason), () => setAction(null));
       }}>
@@ -367,7 +389,7 @@ function OrganizationAccess({ organization, busy, feedback, onClose, onIssue, on
     setLoadError("");
     void Promise.all([api.get<Member[]>(`/organizations/${id}/memberships`, signal), api.get<Invitation[]>(`/organizations/${id}/invitations`, signal)])
       .then(([currentMembers, currentInvitations]) => { if (!signal.aborted) { setMembers(currentMembers); setInvitations(currentInvitations); } })
-      .catch((failure: unknown) => { if (!signal.aborted) setLoadError(errorText(failure)); })
+      .catch((error_: unknown) => { if (!signal.aborted) setLoadError(errorText(error_)); })
       .finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id, revision]);
@@ -418,7 +440,7 @@ function OrganizationAccess({ organization, busy, feedback, onClose, onIssue, on
         {invitations.map((item) => {
           const expired = new Date(item.expires_at) <= new Date();
           return <tr key={item.id}><td><CellTitle title={item.email_normalized} detail={label(item.role)} /></td>
-            <td>{item.accepted_at ? "Aceito" : item.revoked_at ? "Revogado" : expired ? "Expirado" : "Aguardando aceite"}</td><td>{date(item.expires_at)}</td>
+            <td>{invitationStatus(item, expired)}</td><td>{date(item.expires_at)}</td>
             <td>{!item.accepted_at && !item.revoked_at && !expired && <button type="button" className="platform-danger" disabled={busy} onClick={() => change((value) => api.post(`/invitations/${item.id}/revoke`, { reason: value }))}>Revogar</button>}</td>
           </tr>;
         })}

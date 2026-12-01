@@ -42,14 +42,15 @@ export function PlatformOnboardingPage({ verification = false }: { readonly veri
       form.reset();
       setLink(null);
       setMessage(result.message ?? "Contato confirmado. Aguarde o retorno da administração.");
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Não foi possível concluir. Tente novamente.");
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_.message : "Não foi possível concluir. Tente novamente.");
     } finally {
       setBusy(false);
     }
   }
 
   const verify = link?.verify ?? verification;
+  const actionLabel = verify ? "Confirmar contato" : "Aceitar convite";
   return <PlatformIdentity>
     <h1>{verify ? "Confirmar contato" : "Convite LoadX"}</h1>
     {message && <output className="platform-success">{message}</output>}
@@ -63,7 +64,7 @@ export function PlatformOnboardingPage({ verification = false }: { readonly veri
           <label>Senha atual ou nova<input name="password" type="password" required minLength={12} maxLength={128} autoComplete="off" /></label>
           <label>Código de verificação ou recuperação <small>Preencha se sua conta já usa verificação em duas etapas.</small><input name="code" autoComplete="one-time-code" /></label>
         </>}
-        <button type="submit" className="platform-primary" disabled={busy}>{busy ? "Confirmando…" : verify ? "Confirmar contato" : "Aceitar convite"}</button>
+        <button type="submit" className="platform-primary" disabled={busy}>{busy ? "Confirmando…" : actionLabel}</button>
       </form>
     </>}
     <Link className="platform-identity-link" to="/login">Ir para o acesso da empresa</Link>

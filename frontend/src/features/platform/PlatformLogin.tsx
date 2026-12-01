@@ -28,15 +28,18 @@ export function PlatformLogin({ onLogin, checking, sessionError }: {
       });
       form.reset();
       onLogin(user);
-    } catch (failure) {
-      setError(failure instanceof ApiError && failure.code === "AUTH_IDENTITY_UNAVAILABLE"
-        ? "A verificação em duas etapas está temporariamente indisponível."
-        : failure instanceof Error ? failure.message : "Não foi possível entrar. Tente novamente.");
+    } catch (error_) {
+      if (error_ instanceof ApiError && error_.code === "AUTH_IDENTITY_UNAVAILABLE") {
+        setError("A verificação em duas etapas está temporariamente indisponível.");
+      } else {
+        setError(error_ instanceof Error ? error_.message : "Não foi possível entrar. Tente novamente.");
+      }
     } finally {
       setBusy(false);
     }
   }
 
+  const readyLabel = checking ? "Verificando sessão…" : "Entrar no painel";
   return <PlatformIdentity>
     <h1>Administração LoadX</h1>
     <p>Acesse o painel com sua conta administrativa e um código de verificação.</p>
@@ -46,7 +49,7 @@ export function PlatformLogin({ onLogin, checking, sessionError }: {
       <label>Senha<input name="password" type="password" autoComplete="current-password" maxLength={128} required /></label>
       <label>Código de verificação ou recuperação<input name="code" autoComplete="one-time-code" minLength={6} maxLength={128} required /></label>
       <button type="submit" className="platform-primary" disabled={busy || checking}>
-        {busy ? "Entrando…" : checking ? "Verificando sessão…" : "Entrar no painel"} <Icon name="arrow-right" size={17} />
+        {busy ? "Entrando…" : readyLabel} <Icon name="arrow-right" size={17} />
       </button>
     </form>
     <Link className="platform-identity-link" to="/login">Ir para o acesso da empresa</Link>
