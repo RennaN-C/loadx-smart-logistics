@@ -303,8 +303,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         print(
-            "OC21 truck comparison; "
-            f"warmup={args.warmup}; iterations={args.iterations}"
+            f"OC21 truck comparison; warmup={args.warmup}; iterations={args.iterations}"
         )
         print(_format_table(results))
     return 0
