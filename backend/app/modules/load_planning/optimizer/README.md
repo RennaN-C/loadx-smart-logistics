@@ -263,3 +263,43 @@ duplicação e resultado idêntico com entradas invertidas. Não modifica a engi
 a busca, suas regras ou o limite. Benchmark sintético por chamada documentado
 em [validação arquivada](https://github.com/RennaN-C/loadx-smart-logistics/blob/8948cf2e649c25aab1fe7bc30076dcdf1a40744c/docs/evidencias/qa-v12-pentest/planejamento-multi-atividade/validation.json);
 não equivale a p95 ou garantia para cargas heterogêneas de produção.
+
+## Inteligência do planejamento de cargas
+
+`CONFIRMADO` — A engine inicia com a ordenação e o first-fit existentes. Quando
+detecta rejeição ou conflito de apoio entre entregas, pode avaliar uma segunda
+ordenação pela entrega mais tardia, pelo menor peso ou pela aptidão para servir
+de apoio e pela maior base entre as orientações permitidas. A ordem de pontos e
+rotações do first-fit permanece igual em cada passagem. A alternativa só é usada
+se aumentar, nesta ordem, a quantidade colocada, o volume colocado ou reduzir
+conflitos diretos de apoio. Um conflito ocorre quando uma caixa a descarregar
+mais cedo sustenta outra de entrega posterior. Quando a tentativa ultrapassa
+20% das verificações de candidatos da primeira passagem, com piso de 64 e teto
+de 2.048 verificações, ela é descartada. A contagem mantém a decisão
+reproduzível em máquinas com velocidades diferentes.
+
+`CONFIRMADO` — A configuração escolhida é deslocada em conjunto na largura,
+em centímetros inteiros, para aproximar o centro de gravidade lateral da carga
+do centro do baú, dentro do espaço existente. O deslocamento preserva posições
+relativas, apoios e profundidade em relação à porta. A engine gera a sequência
+de carregamento e revalida a configuração final pelos mesmos limites físicos.
+Planos alterados pela nova estratégia usam `heuristic-v2`.
+
+`CONFIRMADO` — A busca de frota continua orientada pela quantidade de veículos
+e pela capacidade total. Ela avalia ambas as alocações quando a tentativa extra
+muda as identidades restantes em um plano parcial. No empate de capacidade, a
+busca favorece menos vínculos pedido–caminhão, reduzindo o fracionamento.
+
+`CONFIRMADO` — O contexto interno de explicação deriva dos snapshots o volume
+livre, a carga útil restante, o percentual de peso, o centro de gravidade
+estimado da carga, os desvios horizontal e longitudinal e os conflitos de apoio
+entre entregas. O fallback do plano v2 apresenta esses fatos na explicação
+existente. Os dados estruturados ficam disponíveis para futura integração com
+o Loxi. Os indicadores de centro usam o centro geométrico de cada volume
+ponderado pela massa.
+
+`PENDENTE DE DEFINIÇÃO` — Incompatibilidade entre produtos requer catálogo ou
+matriz aprovada. Restrições por eixo, limites verticais do centro de gravidade,
+contenção da carga e resistência do produto ao peso sobreposto exigem dados e
+regras próprias. O indicador de conflito de apoio ajuda a identificar
+remanejamento entre entregas.

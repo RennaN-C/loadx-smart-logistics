@@ -401,6 +401,7 @@ class LoadDistributionService:
                     internal_volume_cm3=original.capacity.internal_volume_cm3,
                     placed_volumes=[row.volume for row in original.placed_volumes],
                     rejected_volumes=(),
+                    algorithm_version=original.metrics.algorithm_version,
                 ),
             )
         return self.create(

@@ -9,6 +9,12 @@ from app.modules.load_planning.models import (
     LoadPlan,
     LoadPlanItem,
 )
+from app.modules.load_planning.optimizer.geometry import PositionedAABB
+from app.modules.load_planning.optimizer.quality import (
+    CargoBox,
+    LoadQuality,
+    calculate_load_quality,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +82,7 @@ class LoadPlanExplanationContext:
     algorithm_version: str
     placed_items: tuple[ExplanationPlacedItem, ...]
     rejected_items: tuple[ExplanationRejectedItem, ...]
+    quality: LoadQuality
 
 
 def _invalid(reason: str) -> ValueError:
@@ -498,4 +505,26 @@ def build_load_plan_explanation_context(
         ),
         placed_items=tuple(placed_items),
         rejected_items=tuple(rejected_items),
+        quality=calculate_load_quality(
+            tuple(
+                CargoBox(
+                    PositionedAABB(
+                        item.x_cm,
+                        item.y_cm,
+                        item.z_cm,
+                        item.width_cm,
+                        item.height_cm,
+                        item.length_cm,
+                    ),
+                    item.volume.weight_kg,
+                    item.volume.delivery_sequence,
+                )
+                for item in placed_items
+            ),
+            width_cm=truck.internal_width_cm,
+            length_cm=truck.internal_length_cm,
+            max_weight_kg=truck.max_weight_kg,
+            total_weight_kg=total_weight_kg,
+            free_volume_cm3=internal_volume_cm3 - used_volume_cm3,
+        ),
     )

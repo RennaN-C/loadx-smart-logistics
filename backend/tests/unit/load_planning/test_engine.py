@@ -183,32 +183,12 @@ def test_engine_reports_insufficient_support_at_the_furthest_frontier() -> None:
         [
             make_item(1, width_cm=5, length_cm=5),
             make_item(2, width_cm=5, length_cm=5),
-            make_item(3, width_cm=10, height_cm=1, length_cm=10),
+            make_item(3, width_cm=10, height_cm=1, length_cm=10, fragile=True),
         ],
     )
 
     assert result.metrics.loaded_count == 2
     assert rejection_reasons(result) == (RejectionReason.INSUFFICIENT_SUPPORT,)
-
-
-def test_depth_only_block_uses_no_valid_position_not_incidental_collision() -> None:
-    truck = make_truck(
-        internal_width_cm=10,
-        internal_height_cm=10,
-        internal_length_cm=30,
-    )
-    result = calculate_load_plan(
-        truck,
-        [
-            make_item(1, delivery_sequence=1, length_cm=20),
-            make_item(2, delivery_sequence=2, length_cm=10),
-        ],
-    )
-
-    assert [item.identity.order_item_id for item in result.placed_volumes] == [
-        UUID(int=1)
-    ]
-    assert rejection_reasons(result) == (RejectionReason.NO_VALID_POSITION,)
 
 
 def test_later_delivery_is_placed_deeper_and_loaded_first_on_the_floor() -> None:
@@ -234,6 +214,95 @@ def test_later_delivery_is_placed_deeper_and_loaded_first_on_the_floor() -> None
         UUID(int=2),
         UUID(int=1),
     ]
+
+
+def test_delivery_retry_recovers_space_and_allows_early_stop_unloading() -> None:
+    truck = make_truck(
+        internal_width_cm=10, internal_height_cm=10, internal_length_cm=30
+    )
+    early = make_item(1, delivery_sequence=1, length_cm=20)
+    late = make_item(2, delivery_sequence=2, length_cm=10)
+
+    result = calculate_load_plan(truck, [early, late])
+
+    assert result.metrics.occupancy_percent == Decimal(100)
+    assert result.metrics.algorithm_version == "heuristic-v2"
+    assert not result.rejected_volumes
+    assert [
+        (p.identity.order_item_id, p.position_z_cm) for p in result.placed_volumes
+    ] == [
+        (late.order_item_id, 0),
+        (early.order_item_id, 10),
+    ]
+    assert result == calculate_load_plan(truck, [late, early])
+
+
+def test_exhausted_retry_budget_keeps_the_original_valid_partition(monkeypatch) -> None:
+    monkeypatch.setattr(engine_module, "_MIN_RETRY_CANDIDATE_CHECKS", 1)
+    truck = make_truck(
+        internal_width_cm=10, internal_height_cm=10, internal_length_cm=30
+    )
+    early = make_item(1, delivery_sequence=1, length_cm=20)
+    late = make_item(2, delivery_sequence=2, length_cm=10)
+
+    result = calculate_load_plan(truck, [early, late])
+
+    assert [p.volume.order_item_id for p in result.placed_volumes] == [
+        early.order_item_id
+    ]
+    assert [r.volume.order_item_id for r in result.rejected_volumes] == [
+        late.order_item_id
+    ]
+    assert rejection_reasons(result) == (RejectionReason.NO_VALID_POSITION,)
+    assert result.metrics.algorithm_version == "heuristic-v1"
+
+
+def test_delivery_retry_removes_an_avoidable_support_conflict() -> None:
+    truck = make_truck(
+        internal_width_cm=10, internal_height_cm=20, internal_length_cm=10
+    )
+    early = make_item(1, delivery_sequence=1, weight_kg=Decimal(5))
+    late = make_item(2, delivery_sequence=2, weight_kg=Decimal(1))
+
+    result = calculate_load_plan(truck, [early, late])
+
+    assert [
+        (p.identity.order_item_id, p.position_y_cm) for p in result.placed_volumes
+    ] == [
+        (late.order_item_id, 0),
+        (early.order_item_id, 10),
+    ]
+
+
+def test_support_retry_places_fragile_volume_only_on_top() -> None:
+    truck = make_truck(
+        internal_width_cm=10, internal_height_cm=20, internal_length_cm=10
+    )
+    fragile = make_item(1, weight_kg=Decimal(5), fragile=True)
+    support = make_item(2, weight_kg=Decimal(1))
+
+    result = calculate_load_plan(truck, [fragile, support])
+
+    assert [(p.volume.fragile, p.position_y_cm) for p in result.placed_volumes] == [
+        (False, 0),
+        (True, 10),
+    ]
+    assert {p.rotation_code.value for p in result.placed_volumes} == {"XYZ"}
+    assert not result.rejected_volumes
+
+
+def test_lateral_centering_uses_weighted_moment_and_keeps_contacts() -> None:
+    truck = make_truck(
+        internal_width_cm=50, internal_height_cm=10, internal_length_cm=10
+    )
+    heavy = make_item(1, weight_kg=Decimal(3))
+    light = make_item(2, weight_kg=Decimal(1))
+
+    result = calculate_load_plan(truck, [heavy, light])
+
+    # Original center was 7.5 cm. Both 17 and 18 cm shifts leave a 0.5 cm offset.
+    assert [p.position_x_cm for p in result.placed_volumes] == [17, 27]
+    assert result == calculate_load_plan(truck, [light, heavy])
 
 
 def test_support_topology_precedes_loading_priority() -> None:

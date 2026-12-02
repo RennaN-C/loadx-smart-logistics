@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -8,7 +9,10 @@ from app.modules.load_planning.optimizer.contracts import (
     IndividualVolume,
     VolumeIdentity,
 )
-from app.modules.load_planning.optimizer.engine import calculate_volume_load_plan
+from app.modules.load_planning.optimizer.engine import (
+    calculate_fleet_load_plans,
+    calculate_volume_load_plan,
+)
 from app.modules.load_planning.optimizer.multi_truck import (
     MultiTruckCandidate,
     optimize_multi_truck,
@@ -126,6 +130,58 @@ def test_optimizer_prefers_smaller_complete_single_truck() -> None:
     assert result.complete
     assert len(result.parts) == 1
     assert result.parts[0].truck_id == uuid.UUID(int=1)
+
+
+def test_delivery_retry_avoids_an_extra_truck() -> None:
+    trucks = tuple(make_candidate(i, width_cm=10, length_cm=30) for i in (1, 2))
+    early = replace(
+        make_volume(1),
+        original_length_cm=20,
+        volume_cm3=2000,
+        rotation_allowed=False,
+    )
+    late = replace(make_volume(2), delivery_sequence=2)
+
+    result = optimize_multi_truck(trucks, (early, late))
+
+    assert result.complete
+    assert len(result.parts) == 1
+    assert set(result.parts[0].volumes) == {early, late}
+
+
+def test_fleet_considers_both_feasible_allocations_when_weight_retry_changes_partition() -> (
+    None
+):
+    truck = make_candidate(1, width_cm=30, max_weight_kg="10")
+    heavy = make_volume(1, weight_kg="8")
+    light = (make_volume(2, weight_kg="5"), make_volume(3, weight_kg="5"))
+
+    preferred, alternative = calculate_fleet_load_plans(truck.capacity, (heavy, *light))
+
+    assert {p.volume for p in preferred.placed_volumes} == set(light)
+    assert preferred.metrics.total_weight_kg == Decimal(10)
+    assert tuple(p.volume for p in alternative.placed_volumes) == (heavy,)
+    assert preferred == calculate_volume_load_plan(truck.capacity, (heavy, *light))
+
+
+def test_fleet_prefers_fewer_order_splits_at_equal_fleet_capacity() -> None:
+    trucks = (
+        make_candidate(1, width_cm=30, max_weight_kg="10"),
+        make_candidate(2, width_cm=30, max_weight_kg="18"),
+    )
+    heavy = tuple(make_volume(i, weight_kg="8") for i in (1, 2))
+    light = tuple(
+        replace(make_volume(i, weight_kg="5"), order_id=uuid.UUID(int=11))
+        for i in (3, 4)
+    )
+
+    result = optimize_multi_truck(trucks, (*heavy, *light))
+
+    assert result.complete
+    assert {part.truck_id: set(part.volumes) for part in result.parts} == {
+        trucks[0].truck_id: set(light),
+        trucks[1].truck_id: set(heavy),
+    }
 
 
 def test_optimizer_uses_uuid_as_final_equivalent_truck_tie_breaker() -> None:
