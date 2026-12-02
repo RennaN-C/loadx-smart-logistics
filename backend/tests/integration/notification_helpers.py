@@ -9,6 +9,7 @@ from app.modules.notifications.outbox_models import (
     OutboxRetryCommand,
 )
 from app.modules.status_history.models import AuditEvent
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 
 
 def clear_outbox_fixture(db, trip_id=None):
@@ -25,9 +26,10 @@ def clear_outbox_fixture(db, trip_id=None):
     db.execute(
         delete(OutboxRetryCommand).where(OutboxRetryCommand.outbox_event_id.in_(events))
     )
-    db.execute(
+    execute_audit_fixture_cleanup(
+        db,
         delete(AuditEvent).where(
             AuditEvent.entity_type == "OUTBOX_EVENT", AuditEvent.entity_id.in_(events)
-        )
+        ),
     )
     db.execute(delete(OutboxEvent).where(OutboxEvent.id.in_(events)))

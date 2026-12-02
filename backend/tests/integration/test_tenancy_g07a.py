@@ -21,6 +21,10 @@ from app.modules.load_planning.models import LoadPlanOrder
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.reports.assistant_repository import AssistantMetricsRepository
 from app.modules.users.models import User
+from tests.integration.audit_migration_helpers import (
+    downgrade_audit_revisions,
+    upgrade_audit_revisions,
+)
 from tests.integration.test_deliveries_api import create_trip, seed_operational_scenario
 from tests.integration.test_tenancy_g06b import loading_pair
 
@@ -225,15 +229,7 @@ def test_downgrade_preserves_foreign_trips_by_refusing_collapse(
                 text("DELETE FROM deliveries WHERE id=:id"), {"id": foreign["delivery"]}
             )
             db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
@@ -288,15 +284,7 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
         )
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
@@ -346,15 +334,7 @@ def test_round_trip_preserves_trip_and_delivery_identity_status_and_timestamps(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
             ).upgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).upgrade()
+            upgrade_audit_revisions()
         assert db.execute(snapshot).all() == before
         assert db.execute(deliveries).all() == before_deliveries
         assert (
@@ -371,15 +351,7 @@ def test_upgrade_rejects_crossed_legacy_trip_before_schema_changes(
         driver = _foreign_driver(db, foreign["organization"])
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"

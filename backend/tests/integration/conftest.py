@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.database.readiness import DatabaseReadinessChecker
 from app.database.session import get_db
 from app.main import app, get_readiness_checker
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 
 SessionFactory = Callable[[], Session]
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -479,7 +480,7 @@ def _prepare_migrated_database(engine: Engine, test_url: URL) -> None:
         head_revision = connection.exec_driver_sql(
             "SELECT version_num FROM alembic_version"
         ).scalar_one()
-        assert head_revision == "20261130_0061"
+        assert head_revision == "20261201_0062"
 
     # Descend through OC94 and trusted-device revisions explicitly; -1 would
     # only reach 0030 now and would not exercise the trusted-device rollback.
@@ -857,8 +858,9 @@ def committed_session_factory(
         yield factory
     finally:
         with postgres_engine.begin() as connection:
-            connection.execute(
-                text("TRUNCATE customers, products, trucks, drivers, users CASCADE")
+            execute_audit_fixture_cleanup(
+                connection,
+                text("TRUNCATE customers, products, trucks, drivers, users CASCADE"),
             )
 
 

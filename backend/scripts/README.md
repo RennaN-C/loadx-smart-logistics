@@ -177,3 +177,28 @@ Inventário, exemplo sintético, critérios restantes e dependências G07/G08/G1
 [preparação G09](../../docs/planejamento/v1.4.0/04-preflight-g09-reconciliacao-offline.md).
 
 **Situação atual:** ferramenta preparatória recuperada da PR #490; não representa prova de reconciliação do schema 0061. A classificação e os manifests reais ainda exigem revisão independente.
+
+## G09 — evolução do verificador (#516)
+
+O manifesto de referências exige também `audit_targets`, com destinos e tipos
+de evento aprovados independentemente por origem, escopo, organização e tipo de
+entidade. A simples existência de outra membership na mesma organização não é
+prova de que seja o alvo original. Anexos devem informar a chave física após a
+0053; a chave antiga implícita era o UUID do anexo. O verificador rejeita
+substituição de chave, duplicidade e alterações de metadados. Nenhum manifesto
+real foi consultado. O mapeamento histórico e a proteção append-only da trilha
+organizacional ainda exigem implementação e homologação próprias na #516.
+# Reconciliação da auditoria e dos anexos (#516)
+
+`reconcile` verifica os retratos sintéticos anteriores e posteriores à
+reconciliação. Cada projeção tem `source_event_id` e um destino aprovado
+separadamente. Casos sem evidência suficiente entram em `audit_unresolved`
+com a linha original intacta e um motivo aceito. Um evento retido não pode
+aparecer também como projeção. A contagem `audit_retained` permite acompanhar
+os casos pendentes de prova.
+
+A migration 0062 não executa esse verificador nem move eventos históricos.
+Ela protege `audit_events` contra UPDATE, DELETE e TRUNCATE. O ensaio com
+PostgreSQL 16 usa dados sintéticos e compara as linhas completas de ambas
+as trilhas e de `operational_attachments` após upgrade, downgrade e restore
+em banco isolado. O restore cobre a `storage_key` e seus vínculos no banco.

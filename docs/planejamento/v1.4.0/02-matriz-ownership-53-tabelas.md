@@ -164,3 +164,46 @@ Essas decisões foram baseadas nos models, services, routers, schemas e migratio
 ## 8. Fora do escopo desta matriz
 
 Não implementa organization_id, não cria migration, não altera RBAC, não habilita RLS, não cria onboarding/seletor, não executa banco remoto e não realiza merge, deploy ou release. É o contrato de ownership para orientar a implementação incremental da Issue #441.
+
+## Revisão G09 após 0061 — 01/12/2026 (#516)
+
+A classificação da linha 44 permanece o contrato de referência, não uma
+asserção de que a migração integral foi aplicada. A revisão 0059 mantém os
+UUIDs originais e atribui os eventos anteriores ao tenant legado; 0060 amplia
+o alvo institucional; 0061 cria `platform_audit_events` independente e
+append-only, com ação/alvo/motivo em vez de `changed_fields`. Não há
+`source_event_id` nas duas tabelas. Até a 0061, a trilha organizacional permitia
+UPDATE/DELETE por SQL privilegiado; a ausência de rotas de mutação não equivale
+à imutabilidade. A 0053 adicionou `storage_key`, preservando UUIDs de objetos
+legados. O verificador offline passa a exigir destinos aprovados e chave
+física preservada, sem realizar classificação automática nem consultar dados.
+
+### Reconciliação da #516
+
+| Classe histórica | Destino lógico no manifesto | Evidência exigida |
+|---|---|---|
+| Identidade, senha, MFA e dispositivos confiáveis | Plataforma | Identidade original |
+| Papel, perfil e motorista | Organização | Membership do usuário afetado e organização comprovadas para o evento |
+| Preferência SECURITY | Plataforma | Preferência global comprovada |
+| Preferências TRIPS e OCCURRENCES | Organização | Usuário afetado e organização comprovados para o evento |
+| Operações, anexos, importações, perfis e outbox | Organização | Mesmo tipo, UUID e evento de origem, com ownership do recurso |
+| Origem desconhecida, conflitante ou sem prova | Retenção integral | Registro idêntico e motivo explícito, sem projeção |
+
+`CONFIRMADO` na candidata `20261201_0062`. `audit_events` e
+`platform_audit_events` têm proteção contra UPDATE, DELETE e TRUNCATE. A
+0062 preserva os dados das duas trilhas. O downgrade para 0061 remove apenas
+a proteção adicionada à trilha organizacional.
+
+`source_event_id` é obrigatório nas projeções do manifesto. Como a 0062
+não materializa projeções nem cria cópias, o próprio UUID é a proveniência
+persistida e nenhuma coluna equivalente é necessária agora. A API mantém
+a visão histórica existente da organização legada. A trilha da plataforma
+mantém o contrato independente de ação, alvo e motivo. Converter registros
+históricos para esse formato exigiria um contrato de persistência separado.
+
+A lista de destinos exige evidência independente para cada evento. O vínculo
+do ator serve para validar a projeção organizacional, nunca para escolhê-la.
+A reconciliação dos anexos verifica todos os metadados, identificadores e
+referências. A `storage_key` existente é preservada. Para registros anteriores
+à 0053, a chave implícita é o UUID original. O manifesto verifica referências
+ao objeto e o ensaio de restore do PostgreSQL cobre os metadados do anexo.

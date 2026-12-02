@@ -19,6 +19,7 @@ from app.modules.auth.sessions import AuthSessionService
 from app.modules.auth.totp import totp_code
 from app.modules.users.schemas import UserCreate, UserUpdate
 from app.modules.users.service import UserService
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 from tests.integration.auth_helpers import (
     delete_fixture_organization_context,
     issue_session_headers,
@@ -404,7 +405,9 @@ def test_concurrent_consumption_has_exactly_one_winner(postgres_engine, kind):
             assert len(sessions) == (1 if kind == "mfa" else 0)
     finally:
         with Session(postgres_engine) as db:
-            db.execute(delete(AuditEvent).where(AuditEvent.entity_id == user_id))
+            execute_audit_fixture_cleanup(
+                db, delete(AuditEvent).where(AuditEvent.entity_id == user_id)
+            )
             delete_fixture_organization_context(db, [user_id])
             db.execute(delete(User).where(User.id == user_id))
             db.execute(

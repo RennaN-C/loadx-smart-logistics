@@ -1,9 +1,13 @@
 """Administrative audit rows must retain their organization and source ownership."""
 
 import uuid
+from importlib import import_module
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.pagination import PaginationParams
 from app.modules.organizations.models import (
@@ -15,9 +19,10 @@ from app.modules.products.models import Product
 from app.modules.status_history.models import AuditEvent
 from app.modules.status_history.repository import StatusHistoryRepository
 from app.modules.users.models import User
+from tests.integration.auth_helpers import issue_session_headers
 
 
-def test_audit_is_scoped_and_rejects_foreign_entity_and_actor(session_factory):
+def test_audit_is_scoped_and_rejects_foreign_entity_and_actor(client, session_factory):
     with session_factory() as db:
         actor = User(
             name="Auditor ficticio",
@@ -109,3 +114,48 @@ def test_audit_is_scoped_and_rejects_foreign_entity_and_actor(session_factory):
         ):
             db.add(event(b.id, b_product.id, other_actor.id))
             db.flush()
+
+        connection = db.connection()
+        revision = import_module(
+            "migrations.versions.20261201_0062_organization_audit_append_only"
+        )
+        snapshot = text("SELECT * FROM audit_events ORDER BY id")
+        before = db.execute(snapshot).all()
+        with Operations.context(MigrationContext.configure(connection)):
+            revision.downgrade()
+            assert db.execute(snapshot).all() == before
+            revision.upgrade()
+        assert db.execute(snapshot).all() == before
+
+        for table, column in (
+            ("audit_events", "changed_fields"),
+            ("platform_audit_events", "reason"),
+        ):
+            for statement in (
+                f"UPDATE {table} SET {column} = {column}",
+                f"DELETE FROM {table}",
+                f"TRUNCATE {table}",
+            ):
+                with pytest.raises(DBAPIError, match="append-only"), db.begin_nested():
+                    db.execute(text(statement))
+        assert db.execute(snapshot).all() == before
+        db.add(event(LEGACY_ORGANIZATION_ID, a_product.id, actor.id))
+        db.flush()
+        actor_id, own_id, foreign_id = actor.id, a_product.id, b_product.id
+        db.commit()
+
+    headers = issue_session_headers(session_factory, actor_id)
+
+    def history(identifier):
+        return client.get(
+            "/api/v1/record-history",
+            params={"entity_type": "PRODUCT", "entity_id": str(identifier)},
+            headers=headers,
+        )
+
+    own = history(own_id)
+    assert own.status_code == 200, own.text
+    assert own.json()["total"] == 1
+    foreign = history(foreign_id)
+    assert foreign.status_code == 404, foreign.text
+    assert foreign.json()["code"] == "RECORD_NOT_FOUND"

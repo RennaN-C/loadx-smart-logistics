@@ -340,6 +340,7 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
             "20261129_0059_scope_audit_events",
             "20261130_0060_organization_institution_audit",
             "20261130_0061_platform_administration",
+            "20261201_0062_organization_audit_append_only",
         )
         with Operations.context(
             MigrationContext.configure(
@@ -393,7 +394,15 @@ def test_oc90_upgrade_downgrade_preserves_existing_outbox_receipts_attempts_and_
     with session_factory() as db:
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "20261130_0061"
+            == "20261201_0062"
+        )
+        assert db.scalar(
+            text("""
+            SELECT EXISTS (SELECT 1 FROM pg_trigger
+                WHERE tgrelid = 'audit_events'::regclass
+                  AND tgname = 'organization_audit_immutable'
+                  AND tgenabled = 'O')
+        """)
         )
         assert (
             db.scalar(text("SELECT to_regclass('public.outbox_events')"))

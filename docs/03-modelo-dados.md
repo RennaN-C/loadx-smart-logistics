@@ -662,6 +662,11 @@ histórico.
 
 ### `audit_events` — OC97
 
+`CONFIRMADO` na 0062. Um trigger PostgreSQL por instrução recusa UPDATE,
+DELETE e TRUNCATE em `audit_events`. INSERT preserva as validações de origem
+e de membership da 0059. A 0062 não adiciona colunas nem reclassifica linhas.
+O downgrade para 0061 remove o trigger e a função sem alterar os dados.
+
 Auditoria administrativa somente leitura, complementar a `status_history`.
 
 - `id`: UUID, PK.

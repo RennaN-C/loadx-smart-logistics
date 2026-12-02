@@ -32,6 +32,7 @@ from app.modules.trucks.models import Truck
 from app.modules.users.models import User
 from app.modules.users.schemas import UserCreate
 from app.modules.users.service import UserService
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 from tests.integration.auth_helpers import (
     delete_fixture_organization_context,
     issue_session_headers,
@@ -544,7 +545,9 @@ def test_concurrent_confirmation_uses_real_commits(postgres_engine, same_event):
                     RegistrationImport.recorded_by == actor_id
                 )
             )
-            db.execute(delete(AuditEvent).where(AuditEvent.actor_id == actor_id))
+            execute_audit_fixture_cleanup(
+                db, delete(AuditEvent).where(AuditEvent.actor_id == actor_id)
+            )
             db.execute(delete(Product).where(Product.code == sample["code"].upper()))
             db.execute(delete(AuthSession).where(AuthSession.user_id == actor_id))
             delete_fixture_organization_context(db, [actor_id])

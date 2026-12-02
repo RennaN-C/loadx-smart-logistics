@@ -17,6 +17,10 @@ from app.modules.occurrences.repository import OccurrenceRepository
 from app.modules.occurrences.service import OccurrenceNotFoundError, OccurrenceService
 from app.modules.organizations.models import LEGACY_ORGANIZATION_ID
 from app.modules.users.models import User
+from tests.integration.audit_migration_helpers import (
+    downgrade_audit_revisions,
+    upgrade_audit_revisions,
+)
 from tests.integration.test_messages_api import finish_loading
 from tests.integration.test_tenancy_g06b import loading_pair
 from tests.integration.test_tenancy_g07a import trip_pair
@@ -90,15 +94,7 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
         )
         before = db.execute(statement).all()
         with Operations.context(MigrationContext.configure(db.connection())):
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
@@ -134,15 +130,7 @@ def test_persisted_ownership_backfills_and_rolls_back_with_history(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
             ).upgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).upgrade()
+            upgrade_audit_revisions()
         assert db.execute(statement).all() == before
         scope = dict(
             db.execute(select(Occurrence.id, Occurrence.organization_id)).tuples().all()
@@ -158,15 +146,7 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
     with session_factory() as db:
         db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
         with Operations.context(MigrationContext.configure(db.connection())):
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
@@ -210,15 +190,7 @@ def test_occurrence_backfill_refuses_mismatched_delivery_before_writing(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
             ).upgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).upgrade()
+            upgrade_audit_revisions()
         assert (
             db.scalar(
                 text("SELECT delivery_id FROM occurrences WHERE id=:id"),

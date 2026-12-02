@@ -1,3 +1,4 @@
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 from tests.integration.auth_helpers import delete_fixture_organization_context
 
 """Personal inbox contracts, real PostgreSQL transactions and independent actors."""
@@ -643,7 +644,8 @@ def test_operational_preferences_are_isolated_by_membership(
         with session_factory() as db:
             # These writes are committed; remove dependent audit and preference
             # rows before deleting the fixture membership and organization.
-            db.execute(
+            execute_audit_fixture_cleanup(
+                db,
                 delete(AuditEvent).where(
                     AuditEvent.actor_id == user_id,
                     AuditEvent.entity_id == user_id,
@@ -654,7 +656,7 @@ def test_operational_preferences_are_isolated_by_membership(
                             "notification_preferences.TRIPS",
                         )
                     ),
-                )
+                ),
             )
             db.execute(
                 delete(OrganizationNotificationPreference).where(

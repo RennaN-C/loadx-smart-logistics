@@ -12,6 +12,7 @@ from scripts.g09_reconciliation import (
     AuditRecord,
     ReconciliationError,
     References,
+    RetainedAuditRecord,
     ScopedAttachmentRecord,
     ScopedAuditRecord,
     reconcile,
@@ -60,7 +61,11 @@ def rehearsal():
             ScopedAuditRecord(EVENT, "ORGANIZATION", ORG_A, membership),
         ],
         "attachments_before": [attachment],
-        "attachments_after": [ScopedAttachmentRecord(ORG_A, deepcopy(attachment))],
+        "attachments_after": [
+            ScopedAttachmentRecord(
+                ORG_A, replace(deepcopy(attachment), storage_key=ATTACHMENT)
+            )
+        ],
         "references": References(
             {
                 ("USER_IDENTITY", USER): None,
@@ -68,6 +73,13 @@ def rehearsal():
                 ("ORDER", ORDER): ORG_A,
             },
             frozenset({(ORG_A, ACTOR)}),
+            {
+                (EVENT, "PLATFORM", None, "USER_IDENTITY"): ("USER_UPDATED", USER),
+                (EVENT, "ORGANIZATION", ORG_A, "MEMBERSHIP"): (
+                    "MEMBERSHIP_UPDATED",
+                    MEMBER,
+                ),
+            },
         ),
     }
 
@@ -82,6 +94,93 @@ def test_preserves_mixed_audit_lineage_and_attachment_without_mutating_inputs():
     assert summary.attachments == 1
     assert reconcile(**inputs) == summary
     assert inputs == before
+
+
+def test_retains_ambiguous_event_intact_without_classifying_by_actor():
+    inputs = rehearsal()
+    source = replace(
+        inputs["audit_before"][0], changed_fields=("unknown_legacy_field",)
+    )
+    inputs["audit_before"] = [source]
+    inputs["audit_after"] = []
+    inputs["references"] = replace(inputs["references"], audit_targets={})
+    retained = RetainedAuditRecord(source, "UNKNOWN_CLASSIFICATION")
+    assert reconcile(**inputs, audit_unresolved=[retained]).audit_retained == 1
+    with pytest.raises(ReconciliationError, match="^AUDIT_RETENTION_INVALID$"):
+        reconcile(
+            **inputs,
+            audit_unresolved=[replace(retained, record=replace(source, actor_id=USER))],
+        )
+    with pytest.raises(ReconciliationError, match="^AUDIT_RETAINED_AND_PROJECTED$"):
+        inputs["audit_after"] = rehearsal()["audit_after"]
+        reconcile(**inputs, audit_unresolved=[retained])
+
+
+def test_operational_target_cannot_be_reassigned_even_with_approved_manifest_target():
+    inputs = rehearsal()
+    source = replace(
+        inputs["audit_before"][0],
+        entity_type="ATTACHMENT",
+        entity_id=ATTACHMENT,
+        event_type="ATTACHMENT_RECORDED",
+        changed_fields=("status",),
+    )
+    inputs["audit_before"] = [source]
+    target = replace(source, entity_id=ORDER)
+    inputs["audit_after"] = [ScopedAuditRecord(EVENT, "ORGANIZATION", ORG_A, target)]
+    references = inputs["references"]
+    inputs["references"] = replace(
+        references,
+        resources={**references.resources, ("ATTACHMENT", ORDER): ORG_A},
+        audit_targets={
+            (EVENT, "ORGANIZATION", ORG_A, "ATTACHMENT"): (target.event_type, ORDER)
+        },
+    )
+    with pytest.raises(ReconciliationError, match="^AUDIT_CLASSIFICATION_UNRESOLVED$"):
+        reconcile(**inputs)
+
+
+@pytest.mark.parametrize(
+    ("field", "entity_type", "scope", "owner"),
+    [
+        ("mfa_enabled", "USER_IDENTITY", "PLATFORM", None),
+        ("trusted_device_used", "USER_IDENTITY", "PLATFORM", None),
+        (
+            "notification_preferences.SECURITY",
+            "NOTIFICATION_PREFERENCE",
+            "PLATFORM",
+            None,
+        ),
+        (
+            "notification_preferences.TRIPS",
+            "NOTIFICATION_PREFERENCE",
+            "ORGANIZATION",
+            ORG_A,
+        ),
+    ],
+)
+def test_classifies_security_and_operational_preferences(
+    field, entity_type, scope, owner
+):
+    inputs = rehearsal()
+    original = replace(inputs["audit_before"][0], changed_fields=(field,))
+    row = replace(original, entity_type=entity_type)
+    references = inputs["references"]
+    inputs.update(
+        audit_before=[original],
+        audit_after=[ScopedAuditRecord(original.id, scope, owner, row)],
+        references=replace(
+            references,
+            resources={**references.resources, (entity_type, row.entity_id): owner},
+            audit_targets={
+                (original.id, scope, owner, entity_type): (
+                    row.event_type,
+                    row.entity_id,
+                )
+            },
+        ),
+    )
+    assert reconcile(**inputs).audit_projections == 1
 
 
 @pytest.mark.parametrize(
@@ -254,3 +353,65 @@ def test_rejects_unknown_audit_source_and_invalid_scope_without_echoing_payload(
         with pytest.raises(ReconciliationError) as error:
             reconcile(**inputs)
         assert str(error.value) == code
+
+
+def test_rejects_substituted_membership_even_in_same_organization():
+    inputs = rehearsal()
+    other_member = UUID(int=61)
+    item = inputs["audit_after"][1]
+    inputs["audit_after"][1] = replace(
+        item, record=replace(item.record, entity_id=other_member)
+    )
+    refs = inputs["references"]
+    inputs["references"] = replace(
+        refs, resources={**refs.resources, ("MEMBERSHIP", other_member): ORG_A}
+    )
+    with pytest.raises(ReconciliationError, match="^AUDIT_TARGET_NOT_APPROVED$"):
+        reconcile(**inputs)
+
+
+def test_rejects_changed_audit_event_type():
+    inputs = rehearsal()
+    item = inputs["audit_after"][1]
+    inputs["audit_after"][1] = replace(
+        item, record=replace(item.record, event_type="MEMBERSHIP_CREATED")
+    )
+    with pytest.raises(ReconciliationError, match="^AUDIT_TARGET_NOT_APPROVED$"):
+        reconcile(**inputs)
+
+
+def test_rejects_extra_approved_target_without_projection():
+    inputs = rehearsal()
+    refs = inputs["references"]
+    targets = dict(refs.audit_targets)
+    targets[(EVENT, "ORGANIZATION", ORG_A, "NOTIFICATION_PREFERENCE")] = (
+        "NOTIFICATION_PREFERENCE_UPDATED",
+        UUID(int=62),
+    )
+    inputs["references"] = replace(refs, audit_targets=targets)
+    with pytest.raises(ReconciliationError, match="^AUDIT_TARGETS_NOT_PRESERVED$"):
+        reconcile(**inputs)
+
+
+@pytest.mark.parametrize("key", [None, UUID(int=63)])
+def test_rejects_missing_or_replaced_storage_key(key):
+    inputs = rehearsal()
+    item = inputs["attachments_after"][0]
+    inputs["attachments_after"][0] = replace(
+        item, record=replace(item.record, storage_key=key)
+    )
+    with pytest.raises(ReconciliationError, match="^ATTACHMENT_STORAGE_KEY_CHANGED$"):
+        reconcile(**inputs)
+
+
+def test_preserves_explicit_storage_key_from_current_schema():
+    inputs = rehearsal()
+    key = UUID(int=64)
+    inputs["attachments_before"][0] = replace(
+        inputs["attachments_before"][0], storage_key=key
+    )
+    item = inputs["attachments_after"][0]
+    inputs["attachments_after"][0] = replace(
+        item, record=replace(item.record, storage_key=key)
+    )
+    assert reconcile(**inputs).attachments == 1
