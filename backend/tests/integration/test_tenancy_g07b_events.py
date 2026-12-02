@@ -17,6 +17,10 @@ from app.modules.organizations.models import (
     OrganizationMembership,
 )
 from app.modules.users.models import User
+from tests.integration.audit_migration_helpers import (
+    downgrade_audit_revisions,
+    upgrade_audit_revisions,
+)
 from tests.integration.test_deliveries_api import create_trip, seed_operational_scenario
 from tests.integration.test_tenancy_g07a import loading_pair, trip_pair
 
@@ -141,18 +145,7 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
             occurrence_scope = import_module(
                 "migrations.versions.20261128_0052_scope_occurrences"
             )
-            import_module(
-                "migrations.versions.20261201_0062_organization_audit_append_only"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
@@ -198,18 +191,7 @@ def test_exception_requires_exact_delivery_and_preserves_legacy_history(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
             ).upgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261201_0062_organization_audit_append_only"
-            ).upgrade()
+            upgrade_audit_revisions()
         event = db.scalar(select(DeliveryException))
         assert (
             event.id,
