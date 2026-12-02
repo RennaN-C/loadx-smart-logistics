@@ -61,7 +61,9 @@ python -m benchmarks.benchmark_truck_comparison --warmup 1 --iterations 3 --json
 O warmup não entra nas medições. Cada iteração medida usa
 `time.perf_counter`, e o runner informa mínimo, mediana, média e máximo. Antes de
 aceitar uma execução, ele valida a quantidade e a ordem dos resultados, a
-conservação de todos os volumes e `algorithm_version = heuristic-v1`.
+conservação de todos os volumes e versões conhecidas (`heuristic-v1` ou
+`heuristic-v2`). O JSON registra as versões efetivamente observadas por caso e
+no conjunto; `algorithm_version` fica nulo quando há mais de uma versão.
 
 `RISCO IDENTIFICADO`: os números dependem de CPU, sistema operacional, carga da
 máquina e versão do Python. Este benchmark básico não define SLA nem limiar de
