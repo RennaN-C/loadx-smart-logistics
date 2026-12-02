@@ -12,6 +12,7 @@ import { DashboardPage } from "../features/dashboard/pages/DashboardPage";
 import { DeliveryListPage } from "../features/deliveries/pages/DeliveryListPage";
 import { LoadingListPage } from "../features/deliveries/pages/LoadingListPage";
 import { TripListPage } from "../features/deliveries/pages/TripListPage";
+import { OccurrenceDetailPage } from "../features/occurrences/pages/OccurrenceDetailPage";
 import { TripPage } from "../features/deliveries/pages/TripPage";
 import { AgendaPage } from "../features/operational-agenda/pages/AgendaPage";
 import { DistributionPage } from "../features/load-planning/pages/DistributionPage";
@@ -65,6 +66,7 @@ export function App() {
               <Route path="deliveries" element={<DeliveryListPage />} />
               <Route path="trips" element={<TripListPage />} />
               <Route path="trips/:tripId" element={<TripPage />} />
+              <Route path="occurrences/:occurrenceId" element={<OccurrenceDetailPage />} />
               <Route path="loading/:sessionId" element={<LoadingPage />} />
               <Route
                 path="*"

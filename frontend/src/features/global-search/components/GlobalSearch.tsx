@@ -8,6 +8,11 @@ import { useSearchResults } from "./useSearchResults";
 import "./GlobalSearch.css";
 
 export function GlobalSearch() {
+  const { activeOrganizationId, user } = useAuth();
+  return <ScopedGlobalSearch key={JSON.stringify([user?.id, activeOrganizationId])} />;
+}
+
+function ScopedGlobalSearch() {
   const { user } = useAuth();
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState(false);

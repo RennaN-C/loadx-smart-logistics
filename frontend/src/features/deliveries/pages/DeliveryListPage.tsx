@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { AlertBanner } from "../../../components/AlertBanner";
 import { FormField } from "../../../components/FormField";
@@ -15,10 +15,12 @@ import "./TripListPage.css";
 const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 export function DeliveryListPage() {
+  const [params, setParams] = useSearchParams();
+  const deliveryId = params.get("delivery") || undefined;
   const [filter, setFilter] = useState("");
   const load = useCallback(
-    (params: ListParams) => listDeliveries({ ...params, status: filter || undefined }),
-    [filter],
+    (params: ListParams) => listDeliveries({ ...params, status: filter || undefined, deliveryId }),
+    [filter, deliveryId],
   );
   const { items, status, error, refetch, page, total, totalPages, goToPage } = useResourceList(load);
 
@@ -27,6 +29,7 @@ export function DeliveryListPage() {
       <div><h1>Entregas</h1><p className="entity-lede">Acompanhe as entregas e abra a viagem para consultar os detalhes de cada parada.</p></div>
     </header>
     <div className="entity-toolbar operational-list-filters">
+      {deliveryId && <button type="button" className="btn-secondary" onClick={() => { setParams({}, { replace: true }); goToPage(1); }}>Mostrar todas as entregas</button>}
       <FormField id="delivery-list-status" label="Situação da entrega">
         <select id="delivery-list-status" value={filter} onChange={(event) => {
           setFilter(event.target.value);
