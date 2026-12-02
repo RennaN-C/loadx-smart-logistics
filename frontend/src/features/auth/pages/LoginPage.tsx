@@ -1,4 +1,4 @@
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth";
 import { BrandPanel } from "../components/BrandPanel";
@@ -33,7 +33,6 @@ export function LoginPage() {
         {accountNotice === "password-changed" && <output>Senha alterada. Todas as sessões foram encerradas; entre novamente.</output>}
         {accountNotice === "session-revoked" && <output>Sessão encerrada. Entre novamente para continuar.</output>}
         <LoginForm />
-        <Link to="/platform">Administração global LoadX</Link>
       </main>
     </div>
   );
