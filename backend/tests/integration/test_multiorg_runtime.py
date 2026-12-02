@@ -13,6 +13,7 @@ from app.modules.auth.sessions import AuthSessionService
 from app.modules.customers.models import Customer
 from app.modules.organizations.models import Organization, OrganizationMembership
 from app.modules.users.models import User
+from tests.integration.audit_fixture import execute_audit_fixture_cleanup
 
 
 @pytest.fixture
@@ -98,10 +99,11 @@ def ab(runtime_factory):
         from sqlalchemy import delete, text
 
         with runtime_factory() as db:
-            db.execute(
+            execute_audit_fixture_cleanup(
+                db,
                 text(
                     "TRUNCATE customers, products, trucks, drivers, users, access_profiles CASCADE"
-                )
+                ),
             )
             db.execute(delete(Organization).where(Organization.id.in_(ids[:2])))
             db.commit()
@@ -694,10 +696,11 @@ def test_new_company_member_can_be_suspended_and_reactivated_without_global_iden
             assert db.get(User, uuid.UUID(identity)).active is True
     finally:
         with runtime_factory() as db:
-            db.execute(
+            execute_audit_fixture_cleanup(
+                db,
                 text(
                     "TRUNCATE customers, products, trucks, drivers, users, access_profiles CASCADE"
-                )
+                ),
             )
             db.execute(delete(Organization).where(Organization.id.in_((a, b))))
             db.commit()

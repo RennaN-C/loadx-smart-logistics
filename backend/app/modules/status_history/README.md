@@ -8,7 +8,8 @@ Módulo responsável pelo histórico operacional de status e pela consulta de au
 - `schemas.py`: contratos internos e resposta unificada da auditoria.
 - `repository.py`: persistência e consulta paginada com filtros.
 - `service.py`: histórico operacional e auditoria administrativa.
-- `router.py`: consulta somente leitura em `GET /api/v1/audit`.
+- `record_router.py`: histórico da empresa em `GET /api/v1/record-history`.
+- `router.py`: consulta técnica em `GET /api/v1/audit`, restrita ao console LoadX.
 
 ## Histórico operacional
 
@@ -29,6 +30,10 @@ que não podem ser provadas. Planejar a retirada de escritores antigos, que
 omitem a coluna, antes da aplicação remota. Nenhuma segunda empresa é ativada.
 
 ## Auditoria administrativa — OC97
+
+`CONFIRMADO` na 0062. O PostgreSQL bloqueia UPDATE, DELETE e TRUNCATE de
+`audit_events`. A consulta permanece restrita à organização da sessão. A
+trilha `platform_audit_events` tem sua própria proteção e autorização.
 
 - `audit_events` complementa o histórico operacional sem alterar registros existentes;
 - a primeira entrega registra `USER_CREATED` e `USER_UPDATED`;

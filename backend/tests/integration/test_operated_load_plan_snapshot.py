@@ -12,6 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.service import LoadingService
 from app.modules.orders.models import Order
+from tests.integration.audit_migration_helpers import (
+    downgrade_audit_revisions,
+    upgrade_audit_revisions,
+)
 from tests.integration.oc90_helpers import seed_multi_flow
 from tests.integration.test_deliveries_api import create_trip, seed_operational_scenario
 
@@ -265,15 +269,7 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
             "migrations.versions.20261128_0051_scope_delivery_trip_events"
         )
         with Operations.context(MigrationContext.configure(db.connection())):
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).downgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).downgrade()
+            downgrade_audit_revisions()
             import_module("migrations.versions.20261129_0058_scope_ingress").downgrade()
             import_module(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
@@ -343,15 +339,7 @@ def test_allowed_downgrade_removes_snapshot_triggers_and_upgrade_restores_them(
                 "migrations.versions.20261129_0057_scope_notification_preferences"
             ).upgrade()
             import_module("migrations.versions.20261129_0058_scope_ingress").upgrade()
-            import_module(
-                "migrations.versions.20261129_0059_scope_audit_events"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0060_organization_institution_audit"
-            ).upgrade()
-            import_module(
-                "migrations.versions.20261130_0061_platform_administration"
-            ).upgrade()
+            upgrade_audit_revisions()
         assert (
             db.scalar(
                 text(
