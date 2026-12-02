@@ -188,13 +188,15 @@ def test_final_revalidation_still_detects_a_broken_collision_index(monkeypatch):
         engine.calculate_load_plan(case.trucks[0], case.items)
 
 
-def test_reference_snapshots_preserve_complete_heuristic_v1_results():
+def test_reference_snapshots_match_the_active_heuristic():
     path = Path(__file__).with_name("scalability_reference.json")
     references = json.loads(path.read_text())
     for row in references["cases"]:
         case = build_case(row["profile"], row["volumes"], 1)
         result = engine.calculate_load_plan(case.trucks[0], case.items)
-        assert fingerprint(result) == row["fingerprint"], row
+        assert fingerprint(result) == row.get(
+            "intelligence_fingerprint", row["fingerprint"]
+        ), row
 
 
 def test_multi_reference_preserves_trucks_assignments_and_cache_attempts():
@@ -211,7 +213,9 @@ def test_multi_reference_preserves_trucks_assignments_and_cache_attempts():
         )
         volumes = expand_order_items(case.items)
         result = multi_truck.optimize_multi_truck(trucks, volumes)
-        assert fingerprint(result) == row["fingerprint"], row
+        assert fingerprint(result) == row.get(
+            "intelligence_fingerprint", row["fingerprint"]
+        ), row
         assert result == multi_truck.optimize_multi_truck(
             tuple(reversed(trucks)), tuple(reversed(volumes))
         )

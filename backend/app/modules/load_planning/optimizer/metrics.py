@@ -152,6 +152,7 @@ def calculate_load_metrics(
     internal_volume_cm3: int,
     placed_volumes: Sequence[IndividualVolume],
     rejected_volumes: Sequence[IndividualVolume],
+    algorithm_version: str = ALGORITHM_VERSION,
 ) -> LoadMetrics:
     _require_positive_int(internal_volume_cm3, "internal_volume_cm3")
     placed = _validate_volume_sequence(placed_volumes, "placed_volumes")
@@ -176,5 +177,5 @@ def calculate_load_metrics(
         ),
         loaded_count=len(placed),
         unloaded_count=len(rejected),
-        algorithm_version=ALGORITHM_VERSION,
+        algorithm_version=algorithm_version,
     )

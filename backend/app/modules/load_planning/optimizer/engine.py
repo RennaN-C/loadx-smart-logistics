@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from functools import partial
 
@@ -28,6 +28,7 @@ from app.modules.load_planning.optimizer.loading_sequence import (
     is_delivery_depth_configuration_valid,
 )
 from app.modules.load_planning.optimizer.metrics import (
+    ALGORITHM_VERSION,
     LoadMetrics,
     calculate_load_metrics,
 )
@@ -37,6 +38,11 @@ from app.modules.load_planning.optimizer.placement import (
     PlacementCandidate,
     TruckDimensionsExceededError,
     select_first_valid_candidate,
+)
+from app.modules.load_planning.optimizer.quality import (
+    CargoBox,
+    count_delivery_support_conflicts,
+    lateral_centering_shift_cm,
 )
 from app.modules.load_planning.optimizer.rejections import (
     REJECTION_REASON_PRECEDENCE,
@@ -59,6 +65,9 @@ from app.modules.load_planning.optimizer.weight import (
 )
 
 MAX_VOLUMES = 200
+IMPROVED_ALGORITHM_VERSION = "heuristic-v2"
+_MIN_RETRY_CANDIDATE_CHECKS = 64
+_MAX_RETRY_CANDIDATE_CHECKS = 2048
 
 
 class EngineDomainError(ValueError):
@@ -120,15 +129,28 @@ class LoadPlanResult:
     metrics: LoadMetrics
 
 
+@dataclass(frozen=True)
+class _Packing:
+    placements: tuple[PlacementCandidate, ...]
+    rejected: tuple[RejectedVolume, ...]
+    weight: Decimal
+    candidate_checks: int
+
+
+class _RetryBudgetExceeded(Exception):
+    pass
+
+
 @dataclass
 class _CandidateSearchFrontier:
-    saw_candidate: bool = False
+    candidate_checks: int = 0
+    candidate_check_limit: int | None = None
     saw_collision_free: bool = False
     saw_support_valid: bool = False
     support_reasons: set[RejectionReason] = field(default_factory=set)
 
     def rejection_reason(self) -> RejectionReason:
-        if self.saw_support_valid or not self.saw_candidate:
+        if self.saw_support_valid or not self.candidate_checks:
             return RejectionReason.NO_VALID_POSITION
         if self.saw_collision_free:
             ordered_reasons = tuple(
@@ -262,7 +284,12 @@ def _validate_candidate_for_engine(
     bounds: InternalDimensions,
     collision_index: _CollisionIndex | None = None,
 ) -> bool:
-    frontier.saw_candidate = True
+    frontier.candidate_checks += 1
+    if (
+        frontier.candidate_check_limit is not None
+        and frontier.candidate_checks > frontier.candidate_check_limit
+    ):
+        raise _RetryBudgetExceeded
     collision_free = (
         collision_index.is_collision_free(candidate.box)
         if collision_index is not None
@@ -294,6 +321,7 @@ def _revalidate_final_result(
     expanded_volumes: tuple[IndividualVolume, ...],
     bounds: InternalDimensions,
     accepted_weight_kg: Decimal,
+    algorithm_version: str,
 ) -> None:
     placements = tuple(item.placement for item in result.placed_volumes)
     placed_volumes = tuple(item.volume for item in result.placed_volumes)
@@ -371,6 +399,7 @@ def _revalidate_final_result(
         internal_volume_cm3=result.capacity.internal_volume_cm3,
         placed_volumes=placed_volumes,
         rejected_volumes=rejected_volumes,
+        algorithm_version=algorithm_version,
     )
     _require_invariant(
         result.metrics == expected_metrics,
@@ -409,6 +438,22 @@ def calculate_volume_load_plan(
     truck: TruckCapacityInput, volumes: Sequence[IndividualVolume]
 ) -> LoadPlanResult:
     """Calculate a selected subset without renumbering physical identities."""
+    return _calculate_volume_load_plans(truck, volumes, include_original=False)[0]
+
+
+def calculate_fleet_load_plans(
+    truck: TruckCapacityInput, volumes: Sequence[IndividualVolume]
+) -> tuple[LoadPlanResult, ...]:
+    """Keep distinct partial allocations available to the bounded fleet search."""
+    return _calculate_volume_load_plans(truck, volumes, include_original=True)
+
+
+def _calculate_volume_load_plans(
+    truck: TruckCapacityInput,
+    volumes: Sequence[IndividualVolume],
+    *,
+    include_original: bool,
+) -> tuple[LoadPlanResult, ...]:
     capacity = calculate_truck_capacity(truck)
     expanded_volumes = tuple(volumes)
     if not expanded_volumes or any(
@@ -429,10 +474,172 @@ def calculate_volume_load_plan(
         capacity.internal_height_cm,
         capacity.internal_length_cm,
     )
+    original = _pack_volumes(ordered_volumes, bounds, capacity)
+    alternative = _try_alternative(ordered_volumes, original, bounds, capacity)
+    if alternative is None:
+        return (
+            _finalize_plan(
+                original, expanded_volumes, bounds, capacity, ALGORITHM_VERSION
+            ),
+        )
+
+    preferred = _finalize_plan(
+        alternative, expanded_volumes, bounds, capacity, IMPROVED_ALGORITHM_VERSION
+    )
+    if (
+        include_original
+        and original.placements
+        and alternative.rejected
+        and {item.identity for item in original.rejected}
+        != {item.identity for item in alternative.rejected}
+    ):
+        return preferred, _finalize_plan(
+            original, expanded_volumes, bounds, capacity, ALGORITHM_VERSION
+        )
+    return (preferred,)
+
+
+def _try_alternative(
+    volumes: tuple[IndividualVolume, ...],
+    original: _Packing,
+    bounds: InternalDimensions,
+    capacity: TruckCapacityResult,
+) -> _Packing | None:
+    retry_order = _retry_order(volumes, original.placements, original.rejected, bounds)
+    if retry_order == volumes:
+        return None
+    # Keep the extra work bounded by checks, so the output is independent of CPU speed.
+    budget = max(
+        _MIN_RETRY_CANDIDATE_CHECKS,
+        min(_MAX_RETRY_CANDIDATE_CHECKS, original.candidate_checks // 5),
+    )
+    try:
+        alternative = _pack_volumes(
+            retry_order, bounds, capacity, candidate_check_limit=budget
+        )
+    except _RetryBudgetExceeded:
+        return None
+    if _packing_key(alternative.placements) > _packing_key(original.placements):
+        return alternative
+    return None
+
+
+def _finalize_plan(
+    packing: _Packing,
+    expanded_volumes: tuple[IndividualVolume, ...],
+    bounds: InternalDimensions,
+    capacity: TruckCapacityResult,
+    algorithm_version: str,
+) -> LoadPlanResult:
+    placements = packing.placements
+    shift = lateral_centering_shift_cm(
+        _cargo_boxes(placements), bounds.internal_width_cm, packing.weight
+    )
+    if shift:
+        placements = tuple(
+            replace(
+                placement,
+                box=replace(
+                    placement.box, position_x_cm=placement.position_x_cm + shift
+                ),
+            )
+            for placement in placements
+        )
+        algorithm_version = IMPROVED_ALGORITHM_VERSION
+
+    try:
+        sequenced_placements = assign_loading_sequences(placements, bounds)
+    except LoadingSequenceDomainError as exc:
+        raise EngineInvariantError(
+            "placed_volumes", "failed final loading sequence validation"
+        ) from exc
+
+    result = LoadPlanResult(
+        capacity=capacity,
+        placed_volumes=sequenced_placements,
+        rejected_volumes=packing.rejected,
+        metrics=calculate_load_metrics(
+            internal_volume_cm3=capacity.internal_volume_cm3,
+            placed_volumes=tuple(item.volume for item in sequenced_placements),
+            rejected_volumes=tuple(item.volume for item in packing.rejected),
+            algorithm_version=algorithm_version,
+        ),
+    )
+    _revalidate_final_result(
+        result, expanded_volumes, bounds, packing.weight, algorithm_version
+    )
+    return result
+
+
+def _cargo_boxes(placements: Sequence[PlacementCandidate]) -> tuple[CargoBox, ...]:
+    return tuple(
+        CargoBox(item.box, item.volume.weight_kg, item.volume.delivery_sequence)
+        for item in placements
+    )
+
+
+def _packing_key(placements: Sequence[PlacementCandidate]) -> tuple[int, int, int]:
+    return (
+        len(placements),
+        sum(item.volume.volume_cm3 for item in placements),
+        -count_delivery_support_conflicts(_cargo_boxes(placements)),
+    )
+
+
+def _retry_order(
+    volumes: tuple[IndividualVolume, ...],
+    placements: tuple[PlacementCandidate, ...],
+    rejected: tuple[RejectedVolume, ...],
+    bounds: InternalDimensions,
+) -> tuple[IndividualVolume, ...]:
+    reasons = {item.rejection_reason for item in rejected}
+    if RejectionReason.NO_VALID_POSITION in reasons or (
+        any(item.position_y_cm for item in placements)
+        and count_delivery_support_conflicts(_cargo_boxes(placements))
+    ):
+        return tuple(sorted(volumes, key=lambda volume: -volume.delivery_sequence))
+    if RejectionReason.TRUCK_WEIGHT_EXCEEDED in reasons:
+        return tuple(sorted(volumes, key=lambda volume: volume.weight_kg))
+    if reasons.intersection(
+        {
+            RejectionReason.COLLISION,
+            RejectionReason.NON_STACKABLE_SUPPORT,
+            RejectionReason.FRAGILE_SUPPORT_WEIGHT_EXCEEDED,
+            RejectionReason.INSUFFICIENT_SUPPORT,
+        }
+    ):
+        return tuple(sorted(volumes, key=lambda volume: _support_order(volume, bounds)))
+    return volumes
+
+
+def _support_order(
+    volume: IndividualVolume, bounds: InternalDimensions
+) -> tuple[bool, int]:
+    footprint = max(
+        (
+            rotation.used_width_cm * rotation.used_length_cm
+            for rotation in generate_rotations(volume)
+            if rotation.used_width_cm <= bounds.internal_width_cm
+            and rotation.used_height_cm <= bounds.internal_height_cm
+            and rotation.used_length_cm <= bounds.internal_length_cm
+        ),
+        default=0,
+    )
+    return (volume.fragile or not volume.stackable, -footprint)
+
+
+def _pack_volumes(
+    ordered_volumes: tuple[IndividualVolume, ...],
+    bounds: InternalDimensions,
+    capacity: TruckCapacityResult,
+    *,
+    candidate_check_limit: int | None = None,
+) -> _Packing:
     placed_candidates: list[PlacementCandidate] = []
     collision_index = _CollisionIndex(bounds)
     rejected_volumes: list[RejectedVolume] = []
     current_weight_kg = Decimal(0)
+    candidate_checks = 0
 
     for volume in ordered_volumes:
         if not _has_dimensionally_viable_rotation(volume, bounds):
@@ -458,7 +665,13 @@ def calculate_volume_load_plan(
 
         placed_snapshot = tuple(placed_candidates)
         placed_boxes = tuple(placement.box for placement in placed_snapshot)
-        frontier = _CandidateSearchFrontier()
+        frontier = _CandidateSearchFrontier(
+            candidate_check_limit=(
+                candidate_check_limit - candidate_checks
+                if candidate_check_limit is not None
+                else None
+            )
+        )
         validate_candidate = partial(
             _validate_candidate_for_engine,
             frontier=frontier,
@@ -490,33 +703,11 @@ def calculate_volume_load_plan(
             placed_candidates.append(candidate)
             collision_index.add(candidate.box)
             current_weight_kg = next_weight_kg
+        candidate_checks += frontier.candidate_checks
 
-    try:
-        sequenced_placements = assign_loading_sequences(
-            tuple(placed_candidates),
-            bounds,
-        )
-    except LoadingSequenceDomainError as exc:
-        raise EngineInvariantError(
-            "placed_volumes", "failed final loading sequence validation"
-        ) from exc
-
-    rejected = tuple(rejected_volumes)
-    metrics = calculate_load_metrics(
-        internal_volume_cm3=capacity.internal_volume_cm3,
-        placed_volumes=tuple(item.volume for item in sequenced_placements),
-        rejected_volumes=tuple(item.volume for item in rejected),
-    )
-    result = LoadPlanResult(
-        capacity=capacity,
-        placed_volumes=sequenced_placements,
-        rejected_volumes=rejected,
-        metrics=metrics,
-    )
-    _revalidate_final_result(
-        result,
-        expanded_volumes,
-        bounds,
+    return _Packing(
+        tuple(placed_candidates),
+        tuple(rejected_volumes),
         current_weight_kg,
+        candidate_checks,
     )
-    return result

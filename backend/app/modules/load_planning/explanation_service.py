@@ -21,6 +21,7 @@ from app.modules.load_planning.explanation import (
     LoadPlanExplanationContext,
     build_load_plan_explanation_context,
 )
+from app.modules.load_planning.optimizer.engine import IMPROVED_ALGORITHM_VERSION
 from app.modules.load_planning.optimizer.rejections import (
     REJECTION_REASON_PRECEDENCE,
 )
@@ -187,6 +188,18 @@ def _fallback_result(
         f"ocupacao {snapshot.occupancy_percent}% e peso total "
         f"{snapshot.total_weight_kg} kg. Rejeicoes: {rejection_summary}."
     )
+    if snapshot.algorithm_version == IMPROVED_ALGORITHM_VERSION:
+        quality = snapshot.quality
+        explanation += (
+            f" Uso da capacidade de peso: {quality.payload_utilization_percent}%. "
+            f"Volume livre: {quality.free_volume_cm3} cm³. "
+            f"Conflitos de apoio entre entregas: {quality.delivery_support_conflicts}."
+        )
+        if quality.cargo_center_of_gravity_cm is not None:
+            x, y, z = quality.cargo_center_of_gravity_cm
+            explanation += (
+                f" Centro de gravidade estimado da carga: ({x}, {y}, {z}) cm."
+            )
     return LoadPlanExplanationResult(
         load_plan_id=snapshot.load_plan_id,
         source="FALLBACK",

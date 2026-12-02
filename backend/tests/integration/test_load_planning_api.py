@@ -274,7 +274,7 @@ def test_create_get_and_visualization_return_persisted_snapshot(
     assert created["order_ids"] == [str(scenario.order_id)]
     assert created["loaded_count"] == 1
     assert created["unloaded_count"] == 0
-    assert created["algorithm_version"] == "heuristic-v1"
+    assert created["algorithm_version"] == "heuristic-v2"
     assert isinstance(created["occupancy_percent"], (int, float))
     assert not isinstance(created["occupancy_percent"], bool)
     assert isinstance(created["total_weight_kg"], (int, float))
@@ -312,6 +312,11 @@ def test_create_get_and_visualization_return_persisted_snapshot(
     assert item_snapshot["order_item_id"] == str(scenario.order_item_id)
     assert item_snapshot["product_code"] == scenario.product_code
     assert item_snapshot["product_name"] == "Produto Original"
+    assert (item_snapshot["x_cm"], item_snapshot["y_cm"], item_snapshot["z_cm"]) == (
+        5,
+        0,
+        0,
+    )
     assert visualization["unloaded_items"] == []
 
 
@@ -1184,7 +1189,7 @@ def test_compare_trucks_returns_each_candidate_without_persisting_or_ranking(
         "loaded_count": 1,
         "unloaded_count": 0,
         "rejection_counts": {},
-        "algorithm_version": "heuristic-v1",
+        "algorithm_version": "heuristic-v2",
     }
     assert comparisons[1] == {
         "truck_id": str(incapable_truck_id),
@@ -1428,7 +1433,7 @@ def test_explain_load_plan_uses_minimized_provider_context_without_mutation(
     created = create_load_plan(client, scenario, manager)
     plan_path = f"/api/v1/load-plans/{created['id']}"
     provider = FakeAIProvider(
-        response={"explanation": "O volume foi posicionado na origem do bau."}
+        response={"explanation": "O volume foi centralizado na largura do bau."}
     )
     app.dependency_overrides[get_ai_provider] = lambda: provider
     before = client.get(plan_path, headers=manager.headers).json()
@@ -1442,8 +1447,8 @@ def test_explain_load_plan_uses_minimized_provider_context_without_mutation(
     assert response.json() == {
         "load_plan_id": created["id"],
         "source": "AI",
-        "explanation": "O volume foi posicionado na origem do bau.",
-        "algorithm_version": "heuristic-v1",
+        "explanation": "O volume foi centralizado na largura do bau.",
+        "algorithm_version": "heuristic-v2",
     }
     assert len(provider.calls) == 1
     assert provider.calls[0].timeout_seconds == (
@@ -1550,8 +1555,11 @@ def test_explain_load_plan_uses_deterministic_fallback_for_provider_failures(
     assert first.json() == second.json()
     assert first.json()["source"] == "FALLBACK"
     assert first.json()["load_plan_id"] == created["id"]
-    assert first.json()["algorithm_version"] == "heuristic-v1"
-    assert first.json()["explanation"]
+    assert first.json()["algorithm_version"] == "heuristic-v2"
+    assert (
+        "Centro de gravidade estimado da carga: (10.00, 5.00, 5.00) cm."
+        in (first.json()["explanation"])
+    )
     assert len(provider.calls) == 2
 
 

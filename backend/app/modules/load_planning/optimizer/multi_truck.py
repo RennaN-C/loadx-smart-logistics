@@ -12,7 +12,7 @@ from app.modules.load_planning.optimizer.contracts import (
 )
 from app.modules.load_planning.optimizer.engine import (
     LoadPlanResult,
-    calculate_volume_load_plan,
+    calculate_fleet_load_plans,
 )
 from app.modules.load_planning.optimizer.ordering import order_volumes
 from app.modules.load_planning.optimizer.volumes import validate_individual_volumes
@@ -79,6 +79,7 @@ class MultiTruckOptimizationResult:
 class _SearchState:
     parts: tuple[MultiTruckPart, ...]
     remaining_volumes: tuple[IndividualVolume, ...]
+    order_truck_links: int = 0
 
 
 def _identity_key(volume: IndividualVolume) -> tuple[int, int]:
@@ -132,6 +133,7 @@ def _solution_key(
 ) -> tuple[
     int,
     Decimal,
+    int,
     tuple[int, ...],
     tuple[tuple[int, tuple[tuple[int, int], ...]], ...],
 ]:
@@ -139,6 +141,7 @@ def _solution_key(
     return (
         total_volume,
         total_weight,
+        state.order_truck_links,
         tuple(sorted(part.truck_id.int for part in state.parts)),
         _assignment_key(state),
     )
@@ -153,6 +156,7 @@ def _partial_key(
     Decimal,
     int,
     Decimal,
+    int,
     tuple[int, ...],
     tuple[tuple[int, tuple[tuple[int, int], ...]], ...],
 ]:
@@ -166,6 +170,7 @@ def _partial_key(
         ),
         total_capacity,
         total_max_weight,
+        state.order_truck_links,
         tuple(sorted(part.truck_id.int for part in state.parts)),
         _assignment_key(state),
     )
@@ -248,14 +253,14 @@ def optimize_multi_truck(
     failures_by_identity: dict[VolumeIdentity, set[str]] = {}
     cache: dict[
         tuple[TruckCapacityInput, tuple[tuple[int, int], ...]],
-        LoadPlanResult,
+        tuple[LoadPlanResult, ...],
     ] = {}
     attempt_count = 0
 
     def calculate(
         candidate: MultiTruckCandidate,
         remaining: tuple[IndividualVolume, ...],
-    ) -> LoadPlanResult:
+    ) -> tuple[LoadPlanResult, ...]:
         nonlocal attempt_count
 
         # Physical packing depends on capacity and volume identities, not truck UUID.
@@ -267,16 +272,17 @@ def optimize_multi_truck(
         if cached is not None:
             return cached
 
-        result = calculate_volume_load_plan(candidate.capacity, remaining)
-        cache[key] = result
+        plans = calculate_fleet_load_plans(candidate.capacity, remaining)
+        cache[key] = plans
         attempt_count += 1
 
-        for rejected in result.rejected_volumes:
-            failures_by_identity.setdefault(rejected.volume.identity, set()).add(
-                rejected.rejection_reason.value
-            )
+        for plan in plans:
+            for rejected in plan.rejected_volumes:
+                failures_by_identity.setdefault(rejected.volume.identity, set()).add(
+                    rejected.rejection_reason.value
+                )
 
-        return result
+        return plans
 
     initial = _SearchState(
         parts=(),
@@ -302,44 +308,46 @@ def optimize_multi_truck(
                 if candidate.truck_id in used_trucks:
                     continue
 
-                result = calculate(candidate, state.remaining_volumes)
-                placed = tuple(
-                    sorted(
-                        (item.volume for item in result.placed_volumes),
-                        key=_identity_key,
+                for result in calculate(candidate, state.remaining_volumes):
+                    placed = tuple(
+                        sorted(
+                            (item.volume for item in result.placed_volumes),
+                            key=_identity_key,
+                        )
                     )
-                )
 
-                if not placed:
-                    continue
+                    if not placed:
+                        continue
 
-                remaining = tuple(
-                    sorted(
-                        (item.volume for item in result.rejected_volumes),
-                        key=_identity_key,
+                    remaining = tuple(
+                        sorted(
+                            (item.volume for item in result.rejected_volumes),
+                            key=_identity_key,
+                        )
                     )
-                )
-                next_state = _SearchState(
-                    parts=(
-                        *state.parts,
-                        MultiTruckPart(
-                            truck_id=candidate.truck_id,
-                            volumes=placed,
-                            load_plan=result,
+                    next_state = _SearchState(
+                        parts=(
+                            *state.parts,
+                            MultiTruckPart(
+                                truck_id=candidate.truck_id,
+                                volumes=placed,
+                                load_plan=result,
+                            ),
                         ),
-                    ),
-                    remaining_volumes=remaining,
-                )
+                        remaining_volumes=remaining,
+                        order_truck_links=state.order_truck_links
+                        + len({volume.order_id for volume in placed}),
+                    )
 
-                if _partial_key(next_state, candidates_by_id) < _partial_key(
-                    best_state, candidates_by_id
-                ):
-                    best_state = next_state
+                    if _partial_key(next_state, candidates_by_id) < _partial_key(
+                        best_state, candidates_by_id
+                    ):
+                        best_state = next_state
 
-                if not remaining:
-                    complete_states.append(next_state)
-                else:
-                    partial_states.append(next_state)
+                    if not remaining:
+                        complete_states.append(next_state)
+                    else:
+                        partial_states.append(next_state)
 
         if complete_states:
             winner = min(

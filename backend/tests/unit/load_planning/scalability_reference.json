@@ -36,7 +36,8 @@
     {
       "profile": "heterogeneous",
       "volumes": 100,
-      "fingerprint": "df4993207947558762ba4a5b8fad72cc81e084a679991d140de6ff73d8dd2c25"
+      "fingerprint": "df4993207947558762ba4a5b8fad72cc81e084a679991d140de6ff73d8dd2c25",
+      "intelligence_fingerprint": "b988cc532ef4491aa985e8d450e55ebcff9e5c7ffe33d8242f4af4e088915105"
     },
     {
       "profile": "non_stackable",
@@ -106,12 +107,14 @@
     {
       "profile": "fleet",
       "volumes": 100,
-      "fingerprint": "a777defadd410e447d0633f27edfab16ed392327fceccf7ae0f7d6763df4451b"
+      "fingerprint": "a777defadd410e447d0633f27edfab16ed392327fceccf7ae0f7d6763df4451b",
+      "intelligence_fingerprint": "0ea78a45a88ed2a3e525779252dff9cf5114521167016c13a4dc89f82a6ad7ad"
     },
     {
       "profile": "fleet",
       "volumes": 200,
-      "fingerprint": "9749560c9042cfd1b7624bcc50c45219833c38a63fbdca2ffff0d9069f9b970f"
+      "fingerprint": "9749560c9042cfd1b7624bcc50c45219833c38a63fbdca2ffff0d9069f9b970f",
+      "intelligence_fingerprint": "591d7526564c22c8ed2eb0c15417bf180369bbf29bac4f555a0da804fcabec4b"
     },
     {
       "profile": "over_capacity",
@@ -176,7 +179,8 @@
     {
       "profile": "adversarial",
       "volumes": 25,
-      "fingerprint": "ae3af2bd7b0334ef0067e5fb25c808e5411b5a02bc31cfc5b683ce5197379d2b"
+      "fingerprint": "ae3af2bd7b0334ef0067e5fb25c808e5411b5a02bc31cfc5b683ce5197379d2b",
+      "intelligence_fingerprint": "82fd5de4f23448709f20932dcf6b0a3032311b8b691d7145985258f7287a3481"
     },
     {
       "profile": "adversarial",
@@ -234,7 +238,8 @@
       "profile": "fleet",
       "volumes": 50,
       "trucks": 2,
-      "fingerprint": "947c6d66b15517f9e926c9e2666a7c4716c71f2036e33580360bdd23186f965b"
+      "fingerprint": "947c6d66b15517f9e926c9e2666a7c4716c71f2036e33580360bdd23186f965b",
+      "intelligence_fingerprint": "e3b3f84e3bc64907da2523ac262998d456ad7249253f660ba0e1bdda395d66d8"
     }
   ]
 }

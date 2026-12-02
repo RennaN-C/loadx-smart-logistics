@@ -76,7 +76,7 @@ def test_support_index_checks_only_contacts_at_the_matching_height(monkeypatch):
 def test_identical_trucks_reuse_packing_without_reassigning_volume_identity(
     monkeypatch,
 ):
-    calculate = multi_truck.calculate_volume_load_plan
+    calculate = multi_truck.calculate_fleet_load_plans
     calls = 0
 
     def track(capacity, volumes):
@@ -84,7 +84,7 @@ def test_identical_trucks_reuse_packing_without_reassigning_volume_identity(
         calls += 1
         return calculate(capacity, volumes)
 
-    monkeypatch.setattr(multi_truck, "calculate_volume_load_plan", track)
+    monkeypatch.setattr(multi_truck, "calculate_fleet_load_plans", track)
     trucks = tuple(make_truck(i, width_cm=30) for i in range(1, 11))
     volumes = tuple(make_volume(i) for i in (1, 2, 3))
     result = multi_truck.optimize_multi_truck(trucks, volumes)
@@ -95,14 +95,14 @@ def test_identical_trucks_reuse_packing_without_reassigning_volume_identity(
 
 
 def test_different_truck_capacities_are_not_shared(monkeypatch):
-    calculate = multi_truck.calculate_volume_load_plan
+    calculate = multi_truck.calculate_fleet_load_plans
     capacities = []
 
     def track(capacity, volumes):
         capacities.append(capacity)
         return calculate(capacity, volumes)
 
-    monkeypatch.setattr(multi_truck, "calculate_volume_load_plan", track)
+    monkeypatch.setattr(multi_truck, "calculate_fleet_load_plans", track)
     trucks = (make_truck(1, width_cm=20), make_truck(2, width_cm=30))
     result = multi_truck.optimize_multi_truck(
         trucks, tuple(make_volume(i) for i in (1, 2, 3))

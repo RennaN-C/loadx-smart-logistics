@@ -845,6 +845,7 @@ def test_oc88_optimize_prefers_one_complete_truck(
     distribution_scenario,
 ):
     s = distribution_scenario
+    _oc88_set_truck_widths(s, 40)
 
     response = _oc88_optimize(s)
 
@@ -853,7 +854,10 @@ def test_oc88_optimize_prefers_one_complete_truck(
     assert result["truck_count"] == 1
     assert result["volume_count"] == 3
     assert result["status"] == "PROPOSED"
-    assert result["parts"][0]["load_plan"]["unloaded_count"] == 0
+    plan = result["parts"][0]["load_plan"]
+    assert plan["unloaded_count"] == 0
+    assert plan["algorithm_version"] == "heuristic-v2"
+    assert sorted(item["x_cm"] for item in plan["items"]) == [5, 15, 25]
     assert s.order_status() == "READY"
 
 

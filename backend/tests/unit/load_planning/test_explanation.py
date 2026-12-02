@@ -175,6 +175,11 @@ def test_builds_complete_context_from_persisted_snapshots_and_metrics() -> None:
     assert context.loaded_count == 2
     assert context.unloaded_count == 0
     assert context.algorithm_version == "heuristic-v1"
+    assert context.quality.free_volume_cm3 == 988_000
+    assert context.quality.remaining_payload_kg == Decimal(7975)
+    assert context.quality.payload_utilization_percent == Decimal("0.31")
+    assert context.quality.cargo_center_of_gravity_cm is not None
+    assert context.quality.delivery_support_conflicts == 0
     assert [item.loading_sequence for item in context.placed_items] == [1, 2]
     assert [item.volume.order_item_id for item in context.placed_items] == [
         loaded_first.order_item_id,

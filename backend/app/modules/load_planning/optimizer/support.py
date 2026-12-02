@@ -5,6 +5,7 @@ from itertools import pairwise
 from uuid import UUID
 
 from app.modules.load_planning.optimizer.contracts import VolumeIdentity
+from app.modules.load_planning.optimizer.geometry import PositionedAABB
 from app.modules.load_planning.optimizer.placement import PlacementCandidate
 from app.modules.load_planning.optimizer.rejections import (
     REJECTION_REASON_PRECEDENCE,
@@ -126,6 +127,12 @@ def _ensure_unique_identities(
 def _contact_rectangle(
     upper: PlacementCandidate,
     lower: PlacementCandidate,
+) -> _ContactRectangleXZ | None:
+    return support_contact_rectangle(upper.box, lower.box)
+
+
+def support_contact_rectangle(
+    upper: PositionedAABB, lower: PositionedAABB
 ) -> _ContactRectangleXZ | None:
     if lower.position_y_cm + lower.used_height_cm != upper.position_y_cm:
         return None

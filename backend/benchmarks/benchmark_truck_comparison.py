@@ -19,10 +19,12 @@ from app.modules.load_planning.optimizer.comparison import (
     compare_trucks,
 )
 from app.modules.load_planning.optimizer.contracts import OrderItemInput
+from app.modules.load_planning.optimizer.engine import IMPROVED_ALGORITHM_VERSION
+from app.modules.load_planning.optimizer.metrics import ALGORITHM_VERSION
 
 TRUCK_COUNTS = (2, 5, 10)
 VOLUME_COUNTS = (10, 50, 100, 200)
-EXPECTED_ALGORITHM_VERSION = "heuristic-v1"
+SUPPORTED_ALGORITHM_VERSIONS = (ALGORITHM_VERSION, IMPROVED_ALGORITHM_VERSION)
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,7 @@ class BenchmarkResult:
     max_ms: float
     median_per_truck_ms: float
     median_per_volume_truck_us: float
+    algorithm_versions: tuple[str, ...]
 
 
 def build_benchmark_case(truck_count: int, volume_count: int) -> BenchmarkCase:
@@ -111,7 +114,7 @@ def validate_comparison_result(
         metrics = result.load_plan.metrics
         if metrics.loaded_count + metrics.unloaded_count != case.volume_count:
             raise RuntimeError("comparison did not account for every input volume")
-        if metrics.algorithm_version != EXPECTED_ALGORITHM_VERSION:
+        if metrics.algorithm_version not in SUPPORTED_ALGORITHM_VERSIONS:
             raise RuntimeError("comparison returned an unexpected algorithm version")
         if metrics.loaded_count != 5:
             raise RuntimeError("synthetic case must load exactly five volumes")
@@ -136,13 +139,19 @@ def run_benchmark_case(
         validate_comparison_result(case, warmup_result)
 
     timings_ms: list[float] = []
+    algorithm_versions: tuple[str, ...] | None = None
     for _ in range(measured_iterations):
         started_at = timer()
         result = compare_trucks(case.candidates, case.order_items)
         finished_at = timer()
         validate_comparison_result(case, result)
+        versions = tuple(item.load_plan.metrics.algorithm_version for item in result)
+        if algorithm_versions is not None and versions != algorithm_versions:
+            raise RuntimeError("comparison returned inconsistent algorithm versions")
+        algorithm_versions = versions
         timings_ms.append((finished_at - started_at) * 1_000)
 
+    assert algorithm_versions is not None
     median_ms = median(timings_ms)
     evaluated_volumes = case.truck_count * case.volume_count
     return BenchmarkResult(
@@ -158,6 +167,7 @@ def run_benchmark_case(
         max_ms=max(timings_ms),
         median_per_truck_ms=median_ms / case.truck_count,
         median_per_volume_truck_us=(median_ms * 1_000) / evaluated_volumes,
+        algorithm_versions=tuple(sorted(set(algorithm_versions))),
     )
 
 
@@ -197,9 +207,13 @@ def _json_payload(
     warmup_iterations: int,
     measured_iterations: int,
 ) -> dict[str, Any]:
+    versions = sorted(
+        {version for result in results for version in result.algorithm_versions}
+    )
     return {
         "benchmark": "oc21-truck-comparison",
-        "algorithm_version": EXPECTED_ALGORITHM_VERSION,
+        "algorithm_version": versions[0] if len(versions) == 1 else None,
+        "algorithm_versions": versions,
         "timer": "time.perf_counter",
         "warmup_iterations": warmup_iterations,
         "measured_iterations": measured_iterations,
@@ -289,8 +303,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         print(
-            f"OC21 truck comparison ({EXPECTED_ALGORITHM_VERSION}); "
-            f"warmup={args.warmup}; iterations={args.iterations}"
+            f"OC21 truck comparison; warmup={args.warmup}; iterations={args.iterations}"
         )
         print(_format_table(results))
     return 0

@@ -1,5 +1,38 @@
 # Benchmarks do backend
 
+## Qualidade do planejamento de cargas
+
+`CONFIRMADO` — O comparativo roda o mesmo conjunto sintético contra dois
+checkouts. Use Python 3.12 a partir do diretório `backend` da branch de
+inteligência. A primeira execução aponta para o `backend` da revisão-base.
+
+```bash
+python -m benchmarks.benchmark_planning_quality --backend-root /checkout/base/backend
+python -m benchmarks.benchmark_planning_quality
+```
+
+O JSON informa veículos, cobertura, ocupação, peso, desvio lateral, conflitos
+de apoio, fracionamento de pedidos e p50 de sete amostras após um aquecimento.
+O runner confere determinismo e usa o oráculo físico da matriz de escalabilidade
+fora da região cronometrada. A medição abrange apenas a engine e a busca de
+frota em memória.
+
+Medição local em Windows, Ryzen 7 5700G e Python 3.12.13, comparada à revisão
+`d459d66530154a4f1db2171beb5dee64c52d8006`.
+
+| Cenário | Indicador antes → depois | p50 antes → depois (ms) |
+| --- | --- | ---: |
+| Equilíbrio lateral | 17,50 → 0,50 cm de desvio | 0,384 → 0,419 |
+| Profundidade por entrega | 66,67% → 100% de ocupação | 0,347 → 0,607 |
+| Apoio entre entregas | 1 → 0 conflitos | 0,482 → 0,687 |
+| Empilhamento com frágil | 1 → 2 volumes colocados | 0,341 → 0,643 |
+| Limite de peso | 80% → 100% da capacidade de peso | 0,297 → 0,560 |
+| Frota por ordem de entrega | 2 → 1 caminhão, 3.000 → 0 cm³ livres | 0,683 → 0,660 |
+| Fracionamento | 1 → 0 vínculos adicionais entre pedido e caminhão | 1,839 → 3,634 |
+| Carga densa, 200 volumes | 100% de ocupação nas duas revisões | 1.095,650 → 916,631 |
+| Distribuição, 200 volumes | 200 volumes em 10 caminhões nas duas revisões | 762,648 → 779,063 |
+| Caso adversarial, 100 volumes | 67 volumes colocados nas duas revisões | 412,336 → 439,001 |
+
 ## OC21 - comparação entre caminhões
 
 `CONFIRMADO`: `benchmark_truck_comparison.py` mede diretamente a função pura
@@ -28,7 +61,9 @@ python -m benchmarks.benchmark_truck_comparison --warmup 1 --iterations 3 --json
 O warmup não entra nas medições. Cada iteração medida usa
 `time.perf_counter`, e o runner informa mínimo, mediana, média e máximo. Antes de
 aceitar uma execução, ele valida a quantidade e a ordem dos resultados, a
-conservação de todos os volumes e `algorithm_version = heuristic-v1`.
+conservação de todos os volumes e versões conhecidas (`heuristic-v1` ou
+`heuristic-v2`). O JSON registra as versões efetivamente observadas por caso e
+no conjunto; `algorithm_version` fica nulo quando há mais de uma versão.
 
 `RISCO IDENTIFICADO`: os números dependem de CPU, sistema operacional, carga da
 máquina e versão do Python. Este benchmark básico não define SLA nem limiar de
