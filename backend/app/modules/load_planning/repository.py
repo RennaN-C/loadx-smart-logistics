@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import and_, asc, case, desc, func, or_, select
+from sqlalchemy import String, and_, asc, case, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.pagination import PageResult, PaginationParams
@@ -17,6 +17,7 @@ from app.modules.load_planning.distribution_models import (
 from app.modules.load_planning.models import LoadPlan, LoadPlanItem, LoadPlanOrder
 from app.modules.loading.reference_service import LoadingReferenceService
 from app.modules.orders.reference_service import OrderReferenceService
+from app.shared.search import search_pattern
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,12 +56,22 @@ class LoadPlanRepository:
         include_operations: bool = False,
         operation_scope: str = "all",
         hide_inactive: bool = False,
+        search: str | None = None,
     ) -> PageResult[LoadPlanSummary]:
         filters = [LoadPlan.organization_id == self.organization_id]
         if status is not None:
             filters.append(LoadPlan.status == status)
         if truck_id is not None:
             filters.append(LoadPlan.truck_id == truck_id)
+        pattern = search_pattern(search)
+        if pattern is not None:
+            filters.append(
+                or_(
+                    cast(LoadPlan.id, String).ilike(pattern, escape="\\"),
+                    LoadPlan.truck_snapshot_plate.ilike(pattern, escape="\\"),
+                    LoadPlan.truck_snapshot_model.ilike(pattern, escape="\\"),
+                )
+            )
         direction = asc if pagination.sort_order == "asc" else desc
         operation = self._operation_projection() if include_operations else None
         # A physical plan can remain CALCULATED after the parent distribution

@@ -46,8 +46,8 @@ export async function listLoadingSessions(params: ListParams & { status?: string
   }));
 }
 
-export async function listDeliveries(params: ListParams & { status?: string } = {}): Promise<Page<DeliveryListItem>> {
-  const { data } = await api.get<PageDto<DeliveryDto>>("/deliveries", { params: { ...toPageQuery(params), status: params.status } });
+export async function listDeliveries(params: ListParams & { status?: string; deliveryId?: string } = {}): Promise<Page<DeliveryListItem>> {
+  const { data } = await api.get<PageDto<DeliveryDto>>("/deliveries", { params: { ...toPageQuery(params), status: params.status, delivery_id: params.deliveryId } });
   return mapPageFromDto(data, (dto) => ({
     id: dto.id,
     tripId: dto.trip_id,

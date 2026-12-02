@@ -1,10 +1,11 @@
 import uuid
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database.tenancy import organization_id_for
 from app.modules.occurrences.models import Occurrence
+from app.shared.search import search_pattern
 
 
 class OccurrenceRepository:
@@ -18,6 +19,34 @@ class OccurrenceRepository:
             select(Occurrence).where(
                 Occurrence.id == occurrence_id,
                 Occurrence.organization_id == self.organization_id,
+            )
+        )
+
+    def search(
+        self,
+        term: str,
+        limit: int,
+        *,
+        trip_ids: Select[tuple[uuid.UUID]] | None = None,
+    ) -> list[Occurrence]:
+        pattern = search_pattern(term)
+        if pattern is None:
+            return []
+        statement = select(Occurrence).where(
+            Occurrence.organization_id == self.organization_id,
+            or_(
+                cast(Occurrence.id, String).ilike(pattern, escape="\\"),
+                Occurrence.type.ilike(pattern, escape="\\"),
+                Occurrence.description.ilike(pattern, escape="\\"),
+            ),
+        )
+        if trip_ids is not None:
+            statement = statement.where(Occurrence.trip_id.in_(trip_ids))
+        return list(
+            self.db.scalars(
+                statement.order_by(
+                    Occurrence.created_at.desc(), Occurrence.id.desc()
+                ).limit(limit)
             )
         )
 

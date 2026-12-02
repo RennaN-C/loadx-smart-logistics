@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,7 +71,7 @@ describe("ProductListPage", () => {
   it("lista os produtos retornados pelo backend", async () => {
     vi.mocked(listProducts).mockResolvedValue(makePage(PRODUCTS));
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
 
     expect(await screen.findByText("CX-100")).toBeInTheDocument();
     expect(screen.getByText("VD-200")).toBeInTheDocument();
@@ -81,7 +82,7 @@ describe("ProductListPage", () => {
   it("mostra só as restrições reais de cada produto", async () => {
     vi.mocked(listProducts).mockResolvedValue(makePage(PRODUCTS));
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
     await screen.findByText("CX-100");
 
     expect(screen.getByText("Sem restrições")).toBeInTheDocument();
@@ -93,7 +94,7 @@ describe("ProductListPage", () => {
   it("filtra por código ou nome consultando o servidor", async () => {
     vi.mocked(listProducts).mockResolvedValue(makePage(PRODUCTS));
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
     await screen.findByText("CX-100");
 
     vi.mocked(listProducts).mockResolvedValue(makePage([PRODUCTS[1]]));
@@ -112,7 +113,7 @@ describe("ProductListPage", () => {
   it("filtra por restrição", async () => {
     vi.mocked(listProducts).mockResolvedValue(makePage(PRODUCTS));
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
     await screen.findByText("CX-100");
 
     vi.mocked(listProducts).mockResolvedValue(makePage([PRODUCTS[1]]));
@@ -130,7 +131,7 @@ describe("ProductListPage", () => {
     vi.mocked(listProducts).mockResolvedValue(makePage(PRODUCTS));
     mockRole("CHECKER");
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
     await screen.findByText("CX-100");
 
     expect(screen.queryByRole("button", { name: "Novo produto" })).not.toBeInTheDocument();
@@ -140,7 +141,7 @@ describe("ProductListPage", () => {
   it("mostra o estado vazio quando não há produtos", async () => {
     vi.mocked(listProducts).mockResolvedValue(makePage([]));
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
 
     expect(await screen.findByText("Nenhum produto cadastrado ainda.")).toBeInTheDocument();
   });
@@ -148,7 +149,7 @@ describe("ProductListPage", () => {
   it("mostra a mensagem mapeada quando a busca falha", async () => {
     vi.mocked(listProducts).mockRejectedValue(new ApiError("AUTH_FORBIDDEN", "Acesso negado."));
 
-    render(<ProductListPage />);
+    render(<MemoryRouter><ProductListPage /></MemoryRouter>);
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("Seu perfil não tem permissão para esta ação."),

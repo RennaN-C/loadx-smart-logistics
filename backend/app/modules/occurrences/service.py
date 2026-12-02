@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.database.tenancy import organization_id_for
+from app.modules.access_profiles.catalog import Permission, has_permission
 from app.modules.deliveries.reference_service import DeliveryReferenceService
 from app.modules.deliveries.service import (
     TripAccessForbiddenError,
@@ -53,6 +54,22 @@ class OccurrenceService:
         self.driver_service = DriverService(db)
         self.notification_service = (
             notification_service or OperationalNotificationService()
+        )
+
+    def search_occurrences(
+        self, term: str, limit: int, *, current_user: User
+    ) -> list[Occurrence]:
+        if has_permission(current_user, Permission.OCCURRENCES_READ) and has_permission(
+            current_user, Permission.TRIPS_READ
+        ):
+            return self.repository.search(term, limit)
+        if not has_permission(current_user, Permission.TRIPS_OWN):
+            return []
+        driver_id = self.trip_service.require_active_driver(current_user)
+        return self.repository.search(
+            term,
+            limit,
+            trip_ids=self.delivery_reference_service.trip_ids_for_driver(driver_id),
         )
 
     def get_occurrence_for_access(

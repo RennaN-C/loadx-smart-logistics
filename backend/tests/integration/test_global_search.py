@@ -5,12 +5,15 @@ import uuid
 import pytest
 from sqlalchemy import event
 
+from app.database.tenancy import bind_organization
 from app.main import app
 from app.modules.customers.service import CustomerService
 from app.modules.deliveries.service import TripService
 from app.modules.drivers.models import Driver
 from app.modules.drivers.service import DriverService
 from app.modules.global_search.service import GlobalSearchService
+from app.modules.organizations.models import Organization
+from app.modules.products.models import Product
 from app.modules.users.models import User
 from tests.integration import test_server_side_filters as oc95
 from tests.integration.auth_helpers import issue_session_headers
@@ -62,6 +65,7 @@ def test_categories_limits_order_and_safe_summary(
         "customer",
         "truck",
         "driver",
+        "product",
     }
     for category in {row["category"] for row in results}:
         rows = [row for row in results if row["category"] == category]
@@ -108,7 +112,7 @@ def test_checker_does_not_query_or_disclose_restricted_categories(
     headers = headers_for(session_factory, "CHECKER")
     assert search(client, headers, "ALVO SÃO LUÍS").json()["results"]
     results = search(client, headers, "ALVO SÃO LUÍS").json()["results"]
-    assert {row["category"] for row in results} == {"truck"}
+    assert {row["category"] for row in results} == {"truck", "product"}
     assert "Cliente" not in str(results)
     results = search(client, headers, collection[22]).json()["results"]
     assert [row["category"] for row in results] == ["order"]
@@ -180,7 +184,7 @@ def test_driver_only_own_trip_and_inactive_binding_fails_closed(
 
 def test_bounded_queries_do_not_grow_per_result(session_factory, collection):
     with session_factory() as db:
-        actor = User(role="ADMIN")
+        actor = User(role="ADMIN", active=True)
         statements = []
 
         def capture(_connection, _cursor, statement, _parameters, _context, _many):
@@ -197,7 +201,7 @@ def test_bounded_queries_do_not_grow_per_result(session_factory, collection):
                 )
                 counts.append(len(statements))
             assert counts[0] == counts[1]
-            assert counts[0] <= 12
+            assert counts[0] <= 21
         finally:
             event.remove(connection, "before_cursor_execute", capture)
 
@@ -209,3 +213,139 @@ def test_openapi_search_contract():
     assert parameters["search"]["schema"]["minLength"] == 2
     assert parameters["search"]["schema"]["maxLength"] == 120
     assert parameters["limit_per_category"]["schema"]["maximum"] == 10
+
+
+@pytest.mark.parametrize("role", ["ADMIN", "LOGISTICS_MANAGER", "CHECKER"])
+def test_active_product_search_by_code_and_name(
+    client, session_factory, collection, role
+):
+    headers = headers_for(session_factory, role)
+    for term in ("code-23", "São Luís"):
+        rows = [
+            row
+            for row in search(client, headers, term).json()["results"]
+            if row["category"] == "product"
+        ]
+        assert any(row["id"] == collection[23] for row in rows)
+        assert all(row["id"] != collection[24] for row in rows)
+        assert rows[0]["href"].startswith("/products?search=")
+    assert search(client, headers, "code-24").json() == {"results": []}
+
+
+def test_operational_search_destinations_and_driver_scope(client, session_factory):
+    scenario = seed_operational_scenario(session_factory)
+    trip = create_trip(client, scenario)
+    loading = client.post(
+        "/api/v1/loading-sessions",
+        headers=scenario.manager_headers,
+        json={"load_plan_id": str(scenario.load_plan_id)},
+    )
+    assert loading.status_code == 201
+    loading_id = loading.json()["id"]
+    delivery_id = trip["deliveries"][0]["id"]
+    occurrence = client.post(
+        "/api/v1/occurrences",
+        headers=scenario.manager_headers,
+        json={
+            "trip_id": trip["id"],
+            "delivery_id": delivery_id,
+            "type": "DELAY",
+            "description": "Ocorrência fictícia exclusiva de pesquisa",
+        },
+    )
+    assert occurrence.status_code == 201
+    occurrence_id = occurrence.json()["id"]
+    cases = (
+        ("planning", str(scenario.load_plan_id), "/planning/"),
+        ("loading", loading_id, "/loading/"),
+        ("delivery", delivery_id, "/deliveries?delivery="),
+        ("occurrence", occurrence_id, "/occurrences/"),
+    )
+    for category, identity, path in cases:
+        response = search(client, scenario.manager_headers, identity)
+        assert response.status_code == 200
+        assert any(
+            row["category"] == category
+            and row["id"] == identity
+            and row["href"] == path + identity
+            for row in response.json()["results"]
+        )
+        assert search(client, scenario.other_driver_headers, identity).json() == {
+            "results": []
+        }
+        checker = search(client, scenario.checker_headers, identity).json()["results"]
+        assert any(row["category"] == category for row in checker) == (
+            category in {"planning", "loading"}
+        )
+        driver = search(client, scenario.driver_headers, identity).json()["results"]
+        assert any(row["category"] == category for row in driver) == (
+            category in {"delivery", "occurrence"}
+        )
+
+    assert (
+        client.get(
+            f"/api/v1/occurrences/{occurrence_id}", headers=scenario.driver_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/api/v1/occurrences/{occurrence_id}",
+            headers=scenario.other_driver_headers,
+        ).status_code
+        == 404
+    )
+    deliveries = client.get(
+        "/api/v1/deliveries",
+        headers=scenario.manager_headers,
+        params={"delivery_id": delivery_id},
+    )
+    assert deliveries.status_code == 200
+    assert [row["id"] for row in deliveries.json()["items"]] == [delivery_id]
+
+    with session_factory() as db:
+        organization = Organization(
+            legal_name="Empresa B fictícia", display_name="Empresa B fictícia"
+        )
+        db.add(organization)
+        db.commit()
+        organization_id = organization.id
+    with session_factory() as db:
+        bind_organization(db, organization_id)
+        actor = User(role="ADMIN", active=True)
+        for _, identity, _ in cases:
+            assert (
+                GlobalSearchService(db).search(identity, 5, current_user=actor).results
+                == []
+            )
+
+
+def test_product_search_is_scoped_to_bound_organization(session_factory, collection):
+    with session_factory() as db:
+        organization = Organization(
+            legal_name="Empresa B fictícia", display_name="Empresa B fictícia"
+        )
+        db.add(organization)
+        db.flush()
+        product = Product(
+            organization_id=organization.id,
+            code="CODE-23",
+            name="Produto exclusivo B",
+            width_cm=10,
+            height_cm=10,
+            length_cm=10,
+            weight_kg=1,
+        )
+        db.add(product)
+        db.commit()
+        organization_id, product_id = organization.id, product.id
+    actor = User(role="ADMIN", active=True)
+    with session_factory() as db:
+        rows = GlobalSearchService(db).search("CODE-23", 5, current_user=actor).results
+        assert [str(row.id) for row in rows if row.category == "product"] == [
+            collection[23]
+        ]
+    with session_factory() as db:
+        bind_organization(db, organization_id)
+        rows = GlobalSearchService(db).search("CODE-23", 5, current_user=actor).results
+        assert [row.id for row in rows if row.category == "product"] == [product_id]

@@ -745,6 +745,13 @@ EXPECTED_ERROR_STATUSES = {
         "422",
         "500",
     },
+    ("/api/v1/occurrences/{occurrence_id}", "get"): {
+        "401",
+        "403",
+        "404",
+        "422",
+        "500",
+    },
     ("/api/v1/trips/{trip_id}/occurrences", "get"): {
         "401",
         "403",

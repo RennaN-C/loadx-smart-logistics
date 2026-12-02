@@ -76,6 +76,7 @@ def list_deliveries(
     db: Db,
     session: Annotated[ResolvedAuthSession, Depends(get_current_session)],
     status: DeliveryStatus | None = None,
+    delivery_id: uuid.UUID | None = None,
 ) -> PageResponse[DeliveryRead]:
     organization_id = session.auth_session.active_organization_id
     if has_permission(current_user, Permission.DELIVERIES_READ):
@@ -92,7 +93,7 @@ def list_deliveries(
             raise ApiError(403, "AUTH_FORBIDDEN", "Motorista inativo.")
 
     page = DeliveryReferenceService(db, organization_id).list_deliveries(
-        pagination, driver_id=driver_id, status=status
+        pagination, driver_id=driver_id, status=status, delivery_id=delivery_id
     )
     return to_page_response(
         page, (DeliveryRead.model_validate(row) for row in page.items)

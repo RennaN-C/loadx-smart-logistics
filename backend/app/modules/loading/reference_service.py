@@ -34,9 +34,13 @@ class LoadingReferenceService:
         return session is not None and session.status == "FINISHED"
 
     def list_sessions(
-        self, pagination: PaginationParams, *, status: str | None = None
+        self,
+        pagination: PaginationParams,
+        *,
+        status: str | None = None,
+        search: str | None = None,
     ) -> PageResult[LoadingSession]:
-        return self.repository.list(pagination, status=status)
+        return self.repository.list(pagination, status=status, search=search)
 
     def get_by_load_plan_id(self, load_plan_id: uuid.UUID) -> LoadingSession | None:
         return self.repository.get_by_load_plan_id(load_plan_id)

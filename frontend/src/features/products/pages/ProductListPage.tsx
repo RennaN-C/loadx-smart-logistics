@@ -10,6 +10,7 @@ import { canManageLogistics, hasPermission } from "../../auth/permissions";
 import { ProductCard } from "../components/ProductCard";
 import { ProductForm } from "../components/ProductForm";
 import { mapProductErrorToMessage } from "../components/productsErrorMessages";
+import { useUrlSearch } from "../../../hooks/useUrlSearch";
 import { useRegistryList } from "../../../hooks/useRegistryList";
 import { ArchiveFilter } from "../../../components/ArchiveFilter";
 
@@ -23,7 +24,7 @@ type RestrictionFilter = "all" | "restricted" | "free";
 
 export function ProductListPage() {
   const { user } = useAuth();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useUrlSearch();
   const [restrictionFilter, setRestrictionFilter] = useState<RestrictionFilter>("all");
   const filteredLoad = useCallback((params: ListParams) => listProducts({
     ...params,

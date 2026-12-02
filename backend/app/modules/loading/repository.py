@@ -1,11 +1,12 @@
 import uuid
 
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import String, asc, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.pagination import PageResult, PaginationParams
 from app.database.tenancy import organization_id_for
 from app.modules.loading.models import LoadingSession, LoadingSessionItem
+from app.shared.search import search_pattern
 
 
 class LoadingRepository:
@@ -26,11 +27,25 @@ class LoadingRepository:
         return self.db.scalar(statement)
 
     def list(
-        self, pagination: PaginationParams, *, status: str | None = None
+        self,
+        pagination: PaginationParams,
+        *,
+        status: str | None = None,
+        search: str | None = None,
     ) -> PageResult[LoadingSession]:
         filters = [LoadingSession.organization_id == self.organization_id]
         if status is not None:
             filters.append(LoadingSession.status == status)
+        pattern = search_pattern(search)
+        if pattern is not None:
+            filters.append(
+                or_(
+                    cast(LoadingSession.id, String).ilike(pattern, escape="\\"),
+                    cast(LoadingSession.load_plan_id, String).ilike(
+                        pattern, escape="\\"
+                    ),
+                )
+            )
         total = (
             self.db.scalar(select(func.count(LoadingSession.id)).where(*filters)) or 0
         )

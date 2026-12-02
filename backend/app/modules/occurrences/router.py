@@ -13,6 +13,7 @@ from app.modules.auth.dependencies import (
     require_any_permission,
 )
 from app.modules.auth.sessions import ResolvedAuthSession
+from app.modules.deliveries.service import TripAccessForbiddenError, TripNotFoundError
 from app.modules.notifications.service import OperationalNotificationService
 from app.modules.occurrences.models import Occurrence
 from app.modules.occurrences.schemas import OccurrenceCreate, OccurrenceRead
@@ -20,6 +21,7 @@ from app.modules.occurrences.service import (
     OccurrenceAccessForbiddenError,
     OccurrenceDeliveryNotFoundError,
     OccurrenceDeliveryTripMismatchError,
+    OccurrenceNotFoundError,
     OccurrenceService,
     OccurrenceTripNotFoundError,
 )
@@ -84,6 +86,24 @@ def list_trip_occurrences(
         return service.list_trip_occurrences(trip_id, current_user=current_user)
     except OCCURRENCE_SERVICE_ERRORS as exc:
         return _occurrence_error_response(exc)
+
+
+@router.get(
+    "/occurrences/{occurrence_id}",
+    response_model=OccurrenceRead,
+    responses=openapi_error_responses(401, 403, 404, 422),
+)
+def get_occurrence(
+    occurrence_id: uuid.UUID,
+    current_user: OccurrenceReader,
+    service: Annotated[OccurrenceService, Depends(get_occurrence_service)],
+) -> Occurrence | JSONResponse:
+    try:
+        return service.get_occurrence_for_access(
+            occurrence_id, current_user=current_user
+        )
+    except (OccurrenceNotFoundError, TripNotFoundError, TripAccessForbiddenError):
+        return error_response(404, "OCCURRENCE_NOT_FOUND", "Ocorrência não encontrada.")
 
 
 def _occurrence_error_response(exc: Exception) -> JSONResponse:

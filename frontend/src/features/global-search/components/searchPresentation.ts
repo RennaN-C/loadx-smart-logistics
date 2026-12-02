@@ -1,6 +1,5 @@
 import type { IconName } from "../../../components/Icon";
 import { hasPermission, type PermissionSubject } from "../../auth/permissions";
-import type { Role } from "../../auth/types";
 import type { SearchCategory, SearchResult } from "../api/searchApi";
 
 export const CATEGORIES: Record<SearchCategory, { label: string; icon: IconName; path: string }> = {
@@ -9,28 +8,41 @@ export const CATEGORIES: Record<SearchCategory, { label: string; icon: IconName;
   truck: { label: "Caminhões", icon: "truck", path: "/trucks?" },
   driver: { label: "Motoristas", icon: "users", path: "/contacts?" },
   trip: { label: "Viagens", icon: "truck", path: "/trips/" },
+  product: { label: "Produtos", icon: "package", path: "/products?" },
+  planning: { label: "Planejamentos", icon: "planning", path: "/planning/" },
+  loading: { label: "Carregamentos", icon: "package", path: "/loading/" },
+  delivery: { label: "Entregas", icon: "truck", path: "/deliveries?" },
+  occurrence: { label: "Ocorrências", icon: "orders", path: "/occurrences/" },
 };
 
 const ALL_CATEGORIES = Object.keys(CATEGORIES);
-const ALLOWED_CATEGORIES: Record<Role, readonly string[]> = {
-  ADMIN: ALL_CATEGORIES,
-  LOGISTICS_MANAGER: ALL_CATEGORIES,
-  CHECKER: ["order", "truck"],
-  DRIVER: ["trip"],
-  CUSTOM: [],
+const READ_PERMISSION: Record<SearchCategory, string> = {
+  order: "loadx.orders.read",
+  customer: "loadx.customers.read",
+  truck: "loadx.trucks.read",
+  driver: "loadx.drivers.read",
+  trip: "loadx.trips.read",
+  product: "loadx.products.read",
+  planning: "loadx.planning.read",
+  loading: "loadx.loading.read",
+  delivery: "loadx.deliveries.read",
+  occurrence: "loadx.occurrences.read",
 };
 
 /** Defesa de apresentação; não substitui o RBAC e o escopo de vínculo da API. */
 export function visibleResults(items: SearchResult[], user: PermissionSubject) {
-  const role = typeof user === "string" ? user : user?.role;
-  let allowed = role ? ALLOWED_CATEGORIES[role] : [];
-  if (role === "CUSTOM") allowed = ALL_CATEGORIES.filter((category) => hasPermission(user, `loadx.${({ order: "orders", customer: "customers", truck: "trucks", driver: "drivers", trip: "trips" } as Record<string, string>)[category]}.read`));
-  return items.filter((item) => allowed.includes(item.category) && item.href.startsWith(CATEGORIES[item.category].path))
+  return items.filter((item) => {
+    const metadata = CATEGORIES[item.category];
+    if (!metadata || !item.href.startsWith(metadata.path)) return false;
+    if (["trip", "delivery", "occurrence"].includes(item.category) && hasPermission(user, "loadx.trips.own")) return true;
+    if (item.category === "occurrence" && !hasPermission(user, "loadx.trips.read")) return false;
+    return hasPermission(user, READ_PERMISSION[item.category]);
+  })
     .sort((a, b) => ALL_CATEGORIES.indexOf(a.category) - ALL_CATEGORIES.indexOf(b.category));
 }
 
 /** Referência curta para exibição; o destino e a identidade permanecem completos. */
 export function searchResultTitle(result: SearchResult): string {
-  if (result.category !== "order" && result.category !== "trip") return result.title;
+  if (!["order", "trip", "planning", "loading", "delivery", "occurrence"].includes(result.category)) return result.title;
   return result.title.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, (id) => `#${id.slice(0, 8)}`);
 }
